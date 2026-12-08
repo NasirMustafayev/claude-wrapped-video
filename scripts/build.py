@@ -17,6 +17,7 @@
                                  (by_month uses English month abbreviations; note in the video's language)
   "music": "generate",           "generate" (original techno track) or a path to a track you may post
   "music_drop": null,            seconds where the track's drop hits; null = detect it
+  "pace": "relaxed",             "relaxed" (about 80 s, time to read every slide) or "fast" (60 s)
   "use_3d": false,               true after blender_3d.py rendered public/spark and public/shapes
   "hide": []                     slide ids to leave out: "months", "langs", "chats", "bigday", "receipts"
 }
@@ -34,23 +35,24 @@ ENV = os.path.expanduser(os.environ.get("CLAUDE_WRAPPED_HOME", "~/.claude-wrappe
 REMOTION = os.path.join(ENV, "remotion")
 FPS = 30
 
-# slide id, bars, transition into it, transition origin (x, y)
+# slide id, bars (relaxed, fast), transition into it, transition origin (x, y)
+# "relaxed" (default) leaves 2-5 s of reading time after the last line lands; "fast" is the 60 s cut.
 SLIDES = [
-    ("intro", 3, "cut", [540, 960]),
-    ("since", 1, "iris", [930, 430]),
-    ("heat", 3, "bars", [540, 960]),
-    ("ask", 1, "zoom", [540, 960]),
-    ("hours", 2, "star", [540, 1000]),
-    ("months", 2, "up", [540, 960]),
-    ("clock", 2, "iris", [980, 440]),
-    ("guess", 1, "diag", [540, 960]),
-    ("model", 3, "cut", [540, 960]),  # the drop lands here
-    ("bigday", 1, "left", [540, 960]),
-    ("receipts", 2, "bars", [540, 960]),
-    ("langs", 2, "star", [900, 600]),
-    ("chats", 2, "up", [540, 960]),
-    ("type", 2, "iris", [540, 960]),
-    ("summary", 4, "zoom", [540, 960]),
+    ("intro", (3, 3), "cut", [540, 960]),
+    ("since", (2, 1), "iris", [930, 430]),
+    ("heat", (4, 3), "bars", [540, 960]),
+    ("ask", (1, 1), "zoom", [540, 960]),
+    ("hours", (3, 2), "star", [540, 1000]),
+    ("months", (3, 2), "up", [540, 960]),
+    ("clock", (3, 2), "iris", [980, 440]),
+    ("guess", (1, 1), "diag", [540, 960]),  # countdown: must stay one bar
+    ("model", (4, 3), "cut", [540, 960]),  # the drop lands here
+    ("bigday", (2, 1), "left", [540, 960]),
+    ("receipts", (4, 2), "bars", [540, 960]),
+    ("langs", (3, 2), "star", [900, 600]),
+    ("chats", (3, 2), "up", [540, 960]),
+    ("type", (3, 2), "iris", [540, 960]),
+    ("summary", (4, 4), "zoom", [540, 960]),
 ]
 
 
@@ -131,7 +133,7 @@ def music_plan(project, cfg, model_bar, total_bars):
                                          str(total_bars), "--drop", str(model_bar)], capture_output=True, text=True,
                                         check=True).stdout)
         return {"file": out, "bpm": bpm, "music_start": 0.0, "note": "original track made for this video",
-                "drop_time": res["drop_time"]}
+                "drop_time": res["drop_time"], "first_beat": 0.0, "prepend_bars": 0, "loop": None, "tonal": True}
     track = os.path.abspath(os.path.expanduser(track))
     if not os.path.exists(track):
         sys.exit(f"Music file not found: {track}")
@@ -139,17 +141,27 @@ def music_plan(project, cfg, model_bar, total_bars):
                                   check=True).stdout)
     bpm = float(cfg.get("bpm") or a["bpm"])
     bar = 240 / bpm
+    model_at = model_bar * bar
     drop = cfg.get("music_drop")
-    drop = float(drop) if drop is not None else a["drop_time"]
-    start = drop - model_bar * bar
+    if drop is None:
+        drops = a.get("drops") or [[a["drop_time"], a["drop_rise_db"]]]
+        late = [d for d in drops if d[0] >= model_at and d[1] >= 0.6 * a["drop_rise_db"]]
+        drop = max(late, key=lambda d: d[1])[0] if late else a["drop_time"]
+    drop = float(drop)
+    start, prepend = drop - model_at, 0
     note = f"drop at {drop:.2f}s of the track lands on the top-model reveal"
-    if start < 0:
-        start = a["first_beat"]
-        note = "track's drop comes too early to line up; music starts on its first beat instead"
-    left = a["duration"] - start
-    if left < total_bars * bar:
-        note += f"; track runs out after {left:.0f}s and will loop"
-    return {"file": track, "bpm": round(bpm, 2), "music_start": round(start, 3), "note": note,
+    if start < 0:  # repeat the track's opening bars first so the drop still lands on the reveal
+        prepend = math.ceil(-start / bar)
+        start += prepend * bar
+        note += f" ({prepend} intro bars repeated at the start)"
+    total = total_bars * bar + 0.05
+    loop = None
+    if a["duration"] + prepend * bar - start < total:
+        lo = drop if drop + 8 * bar <= a["duration"] else max(a["first_beat"], a["duration"] - 10 * bar)
+        loop = [round(lo, 3), round(lo + 8 * bar, 3)]
+        note += "; an 8-bar groove section repeats so the track lasts to the end"
+    return {"file": track, "bpm": round(bpm, 2), "music_start": round(start, 3), "prepend_bars": prepend,
+            "loop": loop, "first_beat": a["first_beat"], "note": note, "tonal": False,
             "detected": {k: a[k] for k in ("bpm", "first_beat", "drop_time", "duration")}}
 
 
@@ -168,7 +180,9 @@ def build_data(project):
         hide.add("langs")
     if not cfg.get("chats"):
         hide.add("chats")
-    slides = [x for x in SLIDES if x[0] not in hide or x[0] in ("intro", "since", "hours", "guess", "model", "summary")]
+    pace = 1 if (cfg.get("pace") or "relaxed") == "fast" else 0
+    slides = [(sid, bars[pace], kind, origin) for sid, bars, kind, origin in SLIDES
+              if sid not in hide or sid in ("intro", "since", "hours", "guess", "model", "summary")]
 
     model_bar = sum(b for sid, b, _, _ in slides[: [x[0] for x in slides].index("model")])
     total_bars = sum(b for _, b, _, _ in slides)
@@ -284,12 +298,12 @@ def build_data(project):
 
     # sound effects on the picture's events
     t = {x["id"]: x["at"] for x in timeline}
-    ev = {"music_start": mp["music_start"], "whoosh": [x["at"] for x in timeline[1:] if x["kind"] != "cut"],
-          "hit": [t["model"]], "tick": [t["guess"] + beat * k for k in (1, 2, 3)], "pop": []}
+    ev = {k: mp[k] for k in ("bpm", "first_beat", "music_start", "prepend_bars", "loop", "tonal")}
+    ev.update({"transitions": [[x["at"], x["kind"]] for x in timeline[1:] if x["kind"] != "cut"],
+               "hit": [t["model"]], "tick": [round(t["guess"] + beat * k, 3) for k in (1, 2, 3)],
+               "pop": [[round(t["intro"] + bar, 3), 0.0]]})
     if "receipts" in t:
-        ev["pop"] += [round(t["receipts"] + beat * (1 + i * 0.75), 3) for i in range(len(receipts))]
-    if "intro" in t:
-        ev["pop"].append(round(t["intro"] + bar, 3))
+        ev["pop"] += [[round(t["receipts"] + beat * (1 + i * 0.75), 3), -0.35 if i % 2 == 0 else 0.35] for i in range(len(receipts))]
     json.dump(ev, open(os.path.join(project, "build", "events.json"), "w"), indent=1)
     json.dump(mp, open(os.path.join(project, "build", "music.json"), "w"), indent=1)
     summary = {"lang": lang, "duration_s": round(duration, 2), "bpm": mp["bpm"], "music": mp["note"], "slides": " | ".join(f"{x['id']} {x['at']:.1f}s" for x in timeline),

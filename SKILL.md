@@ -1,7 +1,7 @@
 ---
 name: claude-wrapped-video
 argument-hint: "[en|ru|tr|az|zh|es]"
-description: Make a "Claude Wrapped" year-in-review video in English, Russian, Turkish, Azerbaijani, Chinese or Spanish (1080x1920, 30 fps, ~60 s, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Called with a language after it (e.g. "/claude-wrapped-video az") it makes the video in that language. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
+description: Make a "Claude Wrapped" year-in-review video in English, Russian, Turkish, Azerbaijani, Chinese or Spanish (1080x1920, 30 fps, about 80 s or a 60 s fast cut, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Called with a language after it (e.g. "/claude-wrapped-video az") it makes the video in that language. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
 ---
 
 # Claude Wrapped video
@@ -73,6 +73,8 @@ In the same message ask, as short questions:
 4. Music: an original generated techno track (default), or their own file they may post.
 5. 3D elements (needs Blender 4.2+): clay 3D Claude symbol and floating shapes, or the flat version.
 6. Anything to leave out (months, languages, biggest day, receipts).
+7. Pace: "relaxed" (default, about 80 s, 2-5 s to read each slide) or "fast" (60 s, fits one
+   Instagram Story; the relaxed cut is split into two Stories but plays whole as a Reel or TikTok).
 
 ## 3. Config and plan
 
@@ -81,7 +83,8 @@ Write `<project>/config.json` (format at the top of `scripts/build.py`), then:
     <py> <skill>/scripts/build.py data <project>
 
 It prints the length, BPM, slide times and how the music lines up (the track's drop lands on the
-top-model reveal). Show the user that storyboard in a few lines and wait for an OK.
+top-model reveal; when the drop comes too early it repeats intro bars first, and when the track is
+too short it repeats an 8-bar groove section). Show the user that storyboard in a few lines and wait for an OK.
 
 With 3D on, render the loops (about 2-6 minutes each; check one `--still 30` first):
 
@@ -110,7 +113,11 @@ on every run), then preview again.
 
     <py> <skill>/scripts/build.py final <project>
 
-Mixes the music plus whooshes, pops, ticks and the drop hit, and writes
+Mixes the music with designed transition sounds, one per transition kind: risers that stop on the
+cut, sub impacts, stereo pass-by swipes, snare stutters, a bell arpeggio (in the key of the generated
+track; left out for other tracks), card blips, countdown knocks and a big hit on the drop, all through
+one reverb, with the music dipping briefly on each hit. `audio.py demo <out.mp4>` plays them all in a
+row. The result goes to
 `<project>/out/claude-wrapped.mp4` and `<project>/out/claude-wrapped-card.png`. Send both. Tell the
 user where the music came from and where they may post it (the generated track: anywhere; Meta
 Sound Collection: Instagram/Facebook only).

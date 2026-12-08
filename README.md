@@ -1,7 +1,7 @@
 # Claude Wrapped video
 
 A [Claude Code](https://claude.com/claude-code) skill that turns your own Claude Code logs into a
-Spotify-Wrapped-style year-in-review video: 1080x1920, 30 fps, about 60 seconds, cut on the beat,
+Spotify-Wrapped-style year-in-review video: 1080x1920, 30 fps, about 80 seconds (or a 60-second fast cut), cut on the beat,
 with the top-model reveal landing on the music's drop, plus a share card.
 
 Slides: intro · first day · activity heatmap and streak · hours · loudest month · golden-hour clock ·
@@ -59,7 +59,7 @@ paths or project names, and sends nothing anywhere. Everything renders on your c
 
 By default `audio.py make` synthesizes an original techno track in the video's tempo, so you can post
 the video anywhere. You can use your own track instead; only use music you have the right to post.
-(Tracks from Meta's Sound Collection are allowed on Instagram and Facebook only.) No music is bundled.
+(Tracks from Meta's Sound Collection are allowed on Instagram and Facebook only.) No music or sound files are bundled: the transition sounds are synthesized too.
 
 ## Credits and licenses
 

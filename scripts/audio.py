@@ -7,7 +7,10 @@
     python audio.py mix <video.mp4> <music.wav|track> <events.json> <out.mp4>
                                                           music + whooshes/pops/ticks, muxed onto the video
 
-events.json: {"music_start": 0.0, "whoosh": [t...], "pop": [t...], "tick": [t...], "hit": [t...]}
+    python audio.py demo <out.mp4> [--atonal]              every transition sound in a row, to compare by ear
+
+events.json (written by build.py): {"bpm", "first_beat", "music_start", "prepend_bars", "loop": [a, b], "tonal",
+    "transitions": [[t, kind]...], "pop": [[t, pan]...], "tick": [t...], "hit": [t...]}
 """
 import json, subprocess, sys
 import numpy as np
@@ -69,10 +72,11 @@ def analyze(path):
     db = 20 * np.log10(rms)
     jumps = [(db[i] - db[max(0, i - 2):i].mean(), i) for i in range(4, max(5, nb - 3))]
     drop_bar = max(jumps)[1] if jumps else 0
+    drops = [[round(float(phase + i * bar), 3), round(float(r), 1)] for r, i in jumps if r >= 3.0 and db[i] > db.max() - 6]
     return {"bpm": round(float(bpm), 2), "first_beat": round(float(phase), 3), "bar_seconds": round(bar, 4),
             "drop_bar": int(drop_bar), "drop_time": round(float(phase + drop_bar * bar), 3),
             "drop_rise_db": round(float(max(jumps)[0]) if jumps else 0.0, 1), "duration": round(len(y) / sr, 2),
-            "bar_db": [round(float(v), 1) for v in db]}
+            "drops": drops, "bar_db": [round(float(v), 1) for v in db]}
 
 
 # ---------------------------------------------------------------- synthesis helpers
@@ -223,70 +227,309 @@ def make(out, bpm=124.0, bars=31, drop=15, seed=1):
     return {"bpm": bpm, "first_beat": 0.0, "drop_time": round(drop * 4 * beat, 3), "duration": round(bars * 4 * beat, 3)}
 
 
-# ---------------------------------------------------------------- effects + mix
+# ---------------------------------------------------------------- transition sound design
+# Every sound is stereo (n, 2) and placed by an anchor: the sample that must land on the cut.
+# Tonal parts are in A minor, the key of the generated track; with another track they are left out.
 
-def whoosh(n=int(0.7 * SR)):
+PENTA = [220.0, 261.63, 293.66, 329.63, 392.0]  # A minor pentatonic, A3..G4
+
+
+def note(i):
+    return PENTA[i % 5] * 2 ** (i // 5)
+
+
+def pan2(x, p):
+    a = (np.clip(np.asarray(p, dtype=float), -1, 1) + 1) * np.pi / 4
+    return np.stack([x * np.cos(a), x * np.sin(a)], 1) * 1.414
+
+
+def svf(x, fc, q=0.8, mode="bp"):
+    """State-variable filter with a moving cutoff (fc may be an array)."""
+    f = 2 * np.sin(np.pi * np.minimum(np.broadcast_to(np.asarray(fc, dtype=float), x.shape), SR / 6.5) / SR)
+    d = 1 / q
+    lo = bd = 0.0
+    out = np.empty_like(x)
+    for i in range(len(x)):
+        hi = x[i] - lo - d * bd
+        bd += f[i] * hi
+        lo += f[i] * bd
+        out[i] = bd if mode == "bp" else lo if mode == "lp" else hi
+    return out
+
+
+def fade_edges(x, a=0.003, b=0.004):
+    na, nb = int(a * SR), int(b * SR)
+    x[:na] *= np.linspace(0, 1, na)[:, None] if x.ndim == 2 else np.linspace(0, 1, na)
+    x[-nb:] *= np.linspace(1, 0, nb)[:, None] if x.ndim == 2 else np.linspace(1, 0, nb)
+    return x
+
+
+def riser(length, tonal):
+    """Reverse-cymbal swell: airy noise opening up and stopping dead on the cut."""
+    n = int(length * SR)
+    t = np.linspace(0, 1, n)
+    fc = 500 * 18 ** (t ** 1.6)
+    amp = t ** 2.6
+    L = svf(rng.standard_normal(n), fc, 1.4) * amp
+    R = svf(rng.standard_normal(n), fc * 1.07, 1.4) * amp
+    y = np.stack([L, R], 1) * 0.55
+    if tonal:  # a quiet octave glide A3 -> A5 under the air
+        f = 220 * 4 ** (t ** 1.4)
+        y += pan2(np.sin(2 * np.pi * np.cumsum(f) / SR) * amp * 0.12, 0)
+    return fade_edges(y, 0.01, 0.003), n
+
+
+def impact(size, tonal):
+    """Sub thump + soft transient on the cut. size 0.5 = light, 1 = the drop."""
+    n = int((0.6 + 0.8 * size) * SR)
     t = np.arange(n) / SR
-    noise = rng.standard_normal(n)
-    out = np.zeros(n)
-    for bi, idx in enumerate(np.array_split(np.arange(n), 14)):
-        x = bi / 13
-        fc = 400 + 6000 * np.sin(np.pi * x) ** 2
-        out[idx] = lp(noise[idx], fc, 2)
-    e = np.sin(np.pi * np.clip(t / (n / SR), 0, 1)) ** 3
-    return out * e * 0.45
+    root = 55.0 if tonal else 50.0
+    f = root * (1 + 1.6 * np.exp(-t * 38))
+    sub = np.tanh(np.sin(2 * np.pi * np.cumsum(f) / SR) * 1.8) * np.exp(-t * (6.5 - 3 * size))
+    knock = svf(rng.standard_normal(n), 1800, 0.9) * np.exp(-t * 70) * 0.5
+    y = pan2(sub * 0.75 + knock, 0) * size
+    return fade_edges(y), 0
 
 
-def pop(n=int(0.08 * SR)):
+def subdrop(tonal):
+    n = int(0.9 * SR)
     t = np.arange(n) / SR
-    return np.sin(2 * np.pi * np.cumsum(900 * np.exp(-t * 40) + 250) / SR) * np.exp(-t * 45) * 0.5
+    f = (110 if tonal else 100) * 0.3 ** (t / 0.9)
+    y = np.tanh(np.sin(2 * np.pi * np.cumsum(f) / SR) * 2.2) * np.exp(-t * 3.2) * 0.6
+    return fade_edges(pan2(y, 0)), 0
 
 
-def tick(n=int(0.05 * SR)):
+def swipe(p0, p1, length=0.55):
+    """A pass-by: band of air sweeping up and back down while it crosses the stereo field."""
+    n = int(length * SR)
+    t = np.linspace(0, 1, n)
+    peak = 0.62
+    bell = np.exp(-((t - peak) / 0.2) ** 2)
+    fc = 350 + 5200 * bell ** 1.5
+    x = svf(rng.standard_normal(n), fc, 2.2) * bell
+    body = svf(rng.standard_normal(n), fc * 0.5, 0.7, "lp") * bell * 0.4
+    y = pan2(x + body, p0 + (p1 - p0) * t) * 0.6
+    return fade_edges(y), int(peak * n)
+
+
+def stutter(beat, tonal):
+    """A snare stutter of 32nd notes over the last beat, rising into the cut."""
+    step = beat / 8
+    n = int(beat * SR)
+    y = np.zeros((n, 2))
+    for k in range(8):
+        m = int(0.07 * SR)
+        tt = np.arange(m) / SR
+        snr = svf(rng.standard_normal(m), 1500 + 500 * k, 0.9) * np.exp(-tt * 55)
+        tone = np.sin(2 * np.pi * (note(k + 2) if tonal else 180 + 40 * k) * tt) * np.exp(-tt * 40) * 0.5
+        g = 0.25 + 0.75 * (k / 7) ** 1.5
+        i = int(k * step * SR)
+        j = min(n, i + m)
+        y[i:j] += pan2((snr + tone)[:j - i] * g * 0.55, 0.35 * (-1) ** k)
+    return fade_edges(y), n
+
+
+def pluck(f, length=0.5, bright=1.0):
+    n = int(length * SR)
     t = np.arange(n) / SR
-    return np.sin(2 * np.pi * 2000 * t) * np.exp(-t * 90) * 0.4
+    x = np.sin(2 * np.pi * f * t) + 0.35 * bright * np.sin(4 * np.pi * f * t) * np.exp(-t * 18) + 0.12 * np.sin(6 * np.pi * f * t) * np.exp(-t * 30)
+    return x * np.minimum(1, t / 0.002) * np.exp(-t * 7)
 
 
-def hit(n=int(0.9 * SR)):
+def shimmer(beat, tonal):
+    """Rising bell arpeggio over one beat, then a high ding on the cut."""
+    if not tonal:
+        return riser(beat, False)
+    step = beat / 8
+    n = int((beat + 1.4) * SR)
+    y = np.zeros((n, 2))
+    for k in range(8):
+        s = pluck(note(5 + k), 0.6) * (0.2 + 0.25 * k / 7)
+        i = int(k * step * SR)
+        y[i:i + len(s)] += pan2(s, 0.5 * (-1) ** k)
+    ding = pluck(note(15), 1.4, 0.5) * 0.4 + pluck(note(15) * 1.5, 1.4, 0.3) * 0.15
+    i = int(beat * SR)
+    y[i:i + len(ding)] += pan2(ding, 0)
+    return fade_edges(y), int(beat * SR)
+
+
+def blip(k, tonal, pan):
+    """Card pop: a short pitched blip, climbing the scale card by card."""
+    n = int(0.16 * SR)
     t = np.arange(n) / SR
-    return (np.sin(2 * np.pi * np.cumsum(60 + 80 * np.exp(-t * 20)) / SR) * np.exp(-t * 4) + lp(rng.standard_normal(n), 3000) * np.exp(-t * 9) * 0.4) * 0.6
+    f0 = note(7 + k) if tonal else 700 + 90 * k
+    f = f0 * (1 + 0.9 * np.exp(-t * 90))
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 28)
+    x += svf(rng.standard_normal(n), 3500, 1.5) * np.exp(-t * 300) * 0.4
+    return fade_edges(pan2(x * 0.42, pan)), 0
+
+
+def block(k, tonal):
+    """Countdown tick: a wood-block knock, the last one higher."""
+    n = int(0.12 * SR)
+    t = np.arange(n) / SR
+    f = (note(12) if tonal else 1700) * (1.5 if k == 2 else 1)
+    x = np.sin(2 * np.pi * f * t) * np.exp(-t * 60) + svf(rng.standard_normal(n), f, 4) * np.exp(-t * 80) * 0.6
+    return fade_edges(pan2(x * 0.45, 0)), 0
+
+
+def reverb_ir(length=1.8, seed=3):
+    r = np.random.default_rng(seed)
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    decay = np.exp(-t * 3.4)
+    L = lp(r.standard_normal(n), 6000, 2) * decay
+    R = lp(r.standard_normal(n), 6000, 2) * decay
+    pre = int(0.018 * SR)
+    ir = np.zeros((n + pre, 2))
+    ir[pre:, 0], ir[pre:, 1] = L, R
+    return ir / np.sqrt((ir ** 2).sum(0).mean())
+
+
+def convolve(x, ir):
+    m = len(x) + len(ir) - 1
+    size = 1 << (m - 1).bit_length()
+    return np.stack([np.fft.irfft(np.fft.rfft(x[:, c], size) * np.fft.rfft(ir[:, c], size), size)[:len(x)] for c in range(2)], 1)
+
+
+RECIPES = {  # transition kind -> (sound, reverb send) parts
+    "iris": [("riser1", 0.3), ("impact_light", 0.15)],
+    "bars": [("stutter", 0.25), ("impact_light", 0.15)],
+    "star": [("shimmer", 0.5)],
+    "up": [("riser_half", 0.3), ("impact_light", 0.1)],
+    "zoom": [("riser1", 0.3), ("subdrop", 0.05)],
+    "diag": [("swipe_lr", 0.25)],
+    "left": [("swipe_rl", 0.25)],
+}
+
+
+PEAK = {"riser1": 0.38, "riser_half": 0.32, "impact_light": 0.42, "impact_big": 0.75, "subdrop": 0.5,
+        "stutter": 0.42, "shimmer": 0.45, "swipe_lr": 0.4, "swipe_rl": 0.4}
+
+
+def sound(name, beat, tonal):
+    y, anchor = _sound(name, beat, tonal)
+    return y * (PEAK[name] / (np.abs(y).max() + 1e-9)), anchor
+
+
+def _sound(name, beat, tonal):
+    return {
+        "riser1": lambda: riser(2 * beat, tonal),
+        "riser_half": lambda: riser(beat, tonal),
+        "impact_light": lambda: impact(0.5, tonal),
+        "impact_big": lambda: impact(1.0, tonal),
+        "subdrop": lambda: subdrop(tonal),
+        "stutter": lambda: stutter(beat, tonal),
+        "shimmer": lambda: shimmer(beat, tonal),
+        "swipe_lr": lambda: swipe(-0.8, 0.8),
+        "swipe_rl": lambda: swipe(0.8, -0.8),
+    }[name]()
+
+
+def prepare_music(m, ev, n):
+    """Line the track up: prepend bars of its intro when the drop comes too early, repeat a groove section
+    when it is too short, then cut from music_start."""
+    bar = 240 / ev.get("bpm", 124)
+    fb = int(ev.get("first_beat", 0) * SR)
+    k = int(ev.get("prepend_bars", 0))
+    if k:
+        m = np.concatenate([m[fb:fb + int(k * bar * SR)], m])
+    start = int(max(0.0, ev.get("music_start", 0.0)) * SR)
+    loop = ev.get("loop")  # [from, to] in seconds of the original track
+    if loop and len(m) - start < n:
+        a, b = int((loop[0] + k * bar) * SR), int((loop[1] + k * bar) * SR)
+        reps = int(np.ceil((n - (len(m) - start)) / max(1, b - a)))
+        m = np.concatenate([m[:b]] + [m[a:b]] * reps + [m[b:]])
+    m = m[start:]
+    while len(m) < n:
+        m = np.concatenate([m, m])
+    return m[:n].copy()
 
 
 def mix(video, music, events, out):
+    import os
     ev = json.load(open(events))
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
                                capture_output=True, text=True, check=True).stdout)
     n = int(dur * SR)
-    m = decode(music)
-    start = int(max(0.0, ev.get("music_start", 0.0)) * SR)
-    m = m[start:]
-    while len(m) < n:
-        m = np.concatenate([m, m])
-    m = m[:n].copy()
-    fade_in, fade_out = int(0.03 * SR), int(min(1.2, dur / 10) * SR)
+    beat = 60 / ev.get("bpm", 124)
+    tonal = bool(ev.get("tonal"))
+    m = prepare_music(decode(music), ev, n)
+    fade_in, fade_out = int(0.03 * SR), int(min(1.5, dur / 10) * SR)
     m[:fade_in] *= np.linspace(0, 1, fade_in)[:, None]
     m[-fade_out:] *= np.linspace(1, 0, fade_out)[:, None]
-    rms = np.sqrt(np.mean(m ** 2)) + 1e-9
-    m *= 0.2 / rms  # about -14 dBFS
-    fx = np.zeros(n)
-    for key, fn, g in (("whoosh", whoosh, 0.5), ("pop", pop, 0.35), ("tick", tick, 0.4), ("hit", hit, 0.5)):
-        for at in ev.get(key, []):
-            sig = fn()
-            if key == "whoosh":
-                at -= len(sig) / SR * 0.55  # loudest point on the cut
-            i = int(max(0, at) * SR)
-            j = min(n, i + len(sig))
-            if i < n:
-                fx[i:j] += sig[:j - i] * g
-    y = m + fx[:, None]
+    m *= 0.2 / (np.sqrt(np.mean(m ** 2)) + 1e-9)  # about -14 dBFS
+    dry, send = np.zeros((n, 2)), np.zeros((n, 2))
+    duck = np.ones(n)
+
+    def place(sig_anchor, at, gain=1.0, rev=0.2):
+        sig, anchor = sig_anchor
+        i = int(at * SR) - anchor
+        a, b = max(0, i), min(n, i + len(sig))
+        if b <= a:
+            return
+        part = sig[a - i:b - i] * gain
+        dry[a:b] += part
+        send[a:b] += part * rev
+
+    def dip(at, depth, rel=0.35):
+        i = int(at * SR)
+        m_ = min(n - i, int(rel * 3 * SR))
+        if m_ > 0:
+            t = np.arange(m_) / SR
+            duck[i:i + m_] = np.minimum(duck[i:i + m_], 1 - depth * np.exp(-t / rel))
+
+    for at, kind in ev.get("transitions", []):
+        for name, rev in RECIPES.get(kind, []):
+            place(sound(name, beat, tonal), at, 1.0, rev)
+        dip(at, 0.3)
+    for at in ev.get("hit", []):
+        place(sound("riser1", beat, tonal), at, 1.0, 0.3)
+        place(sound("impact_big", beat, tonal), at, 1.0, 0.25)
+        place(sound("subdrop", beat, tonal), at, 0.8, 0.05)
+        dip(at, 0.45, 0.5)
+    for k, at in enumerate(ev.get("tick", [])):
+        place(block(k, tonal), at, 1.0, 0.3)
+    for k, item in enumerate(ev.get("pop", [])):
+        at, pan = item if isinstance(item, list) else (item, 0.0)
+        place(blip(k, tonal, pan), at, 1.0, 0.35)
+    wet = convolve(send, reverb_ir())
+    y = m * duck[:, None] + (dry + wet * 0.5) * ev.get("sfx_gain", 0.9)
     y = np.tanh(y * 1.1) / np.tanh(1.1)
     y /= max(1.0, np.abs(y).max() / 0.79)  # about -2 dBFS, room for AAC overshoot
     tmp = out + ".wav"
     write_wav(tmp, y)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-i", tmp, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "192k", "-shortest", out], check=True)
-    import os
     os.remove(tmp)
+
+
+def demo(out, bpm=124.0, tonal=True):
+    """Every transition sound once, over a plain kick, so they can be compared by ear."""
+    beat = 60 / bpm
+    kinds = list(RECIPES) + ["hit"]
+    n = int((len(kinds) * 2 + 1) * 4 * beat * SR)
+    y = np.zeros((n, 2))
+    K = kick()
+    for i in range(0, int(n / SR / beat)):
+        j = int(i * beat * SR)
+        y[j:j + len(K)] += pan2(K[:n - j], 0) * 0.35
+    ev = {"bpm": bpm, "tonal": tonal, "transitions": [], "hit": []}
+    for i, kind in enumerate(kinds):
+        at = (i * 2 + 1) * 4 * beat
+        (ev["hit"] if kind == "hit" else ev["transitions"]).append(at if kind == "hit" else [at, kind])
+    ev["tick"] = [(len(kinds) * 2) * 4 * beat + k * beat for k in (1, 2, 3)]
+    tmpv = out + ".silent.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=black:s=320x240:d={n / SR}", tmpv], check=True)
+    music = out + ".beat.wav"
+    write_wav(music, y)
+    evp = out + ".json"
+    json.dump(ev, open(evp, "w"))
+    mix(tmpv, music, evp, out)
+    import os
+    for p in (tmpv, music, evp):
+        os.remove(p)
+    return {"order": kinds + ["countdown ticks"], "seconds_each": round(8 * beat, 2)}
 
 
 if __name__ == "__main__":
@@ -307,5 +550,7 @@ if __name__ == "__main__":
         print(json.dumps(make(a.out, a.bpm, a.bars, a.drop, a.seed)))
     elif cmd == "mix":
         mix(*sys.argv[2:6])
+    elif cmd == "demo":
+        print(json.dumps(demo(sys.argv[2], tonal="--atonal" not in sys.argv)))
     else:
         sys.exit(__doc__)
