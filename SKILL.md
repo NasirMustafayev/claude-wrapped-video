@@ -1,15 +1,16 @@
 ---
 name: claude-wrapped-video
 argument-hint: "[en|ru|tr|az|zh|es]"
-description: Make a "Claude Wrapped" year-in-review video in English, Russian, Turkish, Azerbaijani, Chinese or Spanish (1080x1920, 30 fps, about 80 s or a 60 s fast cut, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Called with a language after it (e.g. "/claude-wrapped-video az") it makes the video in that language. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
+description: Make a "Claude Wrapped" year-in-review video in English, Russian, Turkish, Azerbaijani, Chinese or Spanish (1080x1920, 30 fps, about 90 s or a 65 s fast cut, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Called with a language after it (e.g. "/claude-wrapped-video az") it makes the video in that language. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
 ---
 
 # Claude Wrapped video
 
 Turns the user's local Claude Code logs into a vertical, beat-synced motion-graphics video and a PNG
-share card. 15 slides: intro, first day, activity heatmap and streak, hours, loudest month, golden
-hour clock, "guess who?" countdown, top model (on the music's drop), biggest day, receipts (tool
-calls), languages, claude.ai chats (optional), builder type, summary.
+share card. Up to 18 slides: intro, first day, first prompt (opt-in), activity heatmap and streak,
+hours, loudest month, golden hour clock, "guess who?" countdown, top model (on the music's drop),
+biggest day, receipts (tool calls), API cost, languages, top skills, claude.ai chats (optional),
+builder type, summary. Six color themes; one is suggested from how the user works.
 
 The flow: **setup → stats (show them) → questions → config → storyboard OK → preview check → final.**
 Every step runs on the user's computer; nothing is uploaded.
@@ -35,9 +36,21 @@ Russian and Azerbaijani use Roboto Flex (Bricolage has no Cyrillic or "ə"); Chi
 
 - **Never invent a number.** Every number on screen comes from `stats.json` or from a count the user
   typed (claude.ai chats). If a stat is missing, hide its slide (`hide`); never estimate.
-- **Totals only.** No prompts, chat text, project or repo names, file paths, keys, company or
-  customer data. `stats.py` never reads message text; keep it that way if you change it.
-- **No sensitive topics**: nothing about health, money, job applications, dating or politics, even if
+- **Totals only.** No chat text, project or repo names, file paths, keys, company or customer data.
+  `stats.py` reads no message text, with one opt-in exception below; keep it that way if you change it.
+- **First prompt: only with the user's yes, after they have read it.** `stats.py --first-prompt` keeps
+  the year's first prompt (160 characters, links, paths, emails and key-like strings masked). Show it
+  to the user word for word and ask whether it may appear in a video they will post. If it names a
+  project, a company, a person or anything private, say so and suggest leaving the slide out or a
+  cleaned-up version in their own words (`first_prompt_text`). Never rewrite it into something they
+  did not say.
+- **API cost is an estimate, not money spent.** It prices the logged tokens at Claude API list
+  prices (`api_prices_as_of` in stats.json); subscription users paid their plan, not this. Say so
+  when showing it, and leave the slide out if they don't want it (`hide: ["cost"]`).
+- **Skill names can be private.** Custom skills are often named after a project or a client: show
+  the top-skills list and drop or hide any the user doesn't want public (`hide: ["skills"]`, or ask
+  which to remove from `top_skills` in stats.json).
+- **No sensitive topics**: nothing about health, job applications, dating or politics, even if
   the user's work involved them.
 - If the logs start late in the year, the video says "since <date>" (it does by default).
 - **Music and sounds the user may post.** Default: a track and effects from Meta's free Sound
@@ -62,11 +75,12 @@ individuals and small teams, and larger companies need a Remotion company licens
 ## 2. Stats: show them before anything else
 
     mkdir -p <project>
-    <py> <skill>/scripts/stats.py --year <year> --out <project>/stats.json
+    <py> <skill>/scripts/stats.py --year <year> --out <project>/stats.json --first-prompt
 
 Show the numbers as a short table: first day, active hours, active days, longest streak (dates),
 sessions, busiest hour and weekday, biggest day, hours by month, model shares, tool calls, top
-languages, suggested builder type. Explain in one line how hours are counted (log events on one
+languages, top skills, tokens and the API-cost estimate, suggested builder type and theme. Show the
+first prompt separately, word for word. Explain in one line how hours are counted (log events on one
 timeline, gaps over 5 minutes are idle, local time).
 
 In the same message, ask these short questions:
@@ -80,11 +94,21 @@ In the same message, ask these short questions:
    `references/meta-sound-collection.md` (techno is the default) and say that Meta's tracks and
    effects are for Instagram and Facebook only. For TikTok or YouTube, offer the original generated
    track (post anywhere), or both versions. They can also bring a track they own.
-5. **3D**: clay 3D Claude symbol and floating shapes (default; pre-rendered loops ship with the
+5. **First prompt**: may it be shown? (see Rules; default no).
+6. **Theme**: the suggested one (`suggested_theme`) or another:
+   - `classic`: cream paper, violet, pink, sun and lime (the original Wrapped look)
+   - `midnight`: deep navy and neon (night builders)
+   - `sunset`: warm coral, peach and plum (fast shippers)
+   - `ocean`: blues, teal and sand (deep readers)
+   - `matcha`: greens and warm yellow (steady builders)
+   - `terminal`: black and terminal green (terminal tinkerers)
+   It sets `"theme"`; `"auto"` picks the one that fits their builder type.
+7. **3D**: clay 3D Claude symbol and floating shapes (default; pre-rendered loops ship with the
    skill, no Blender needed), or the flat 2D version (`"use_3d": false`).
-6. **Anything to leave out** (months, languages, biggest day, receipts).
-7. **Pace**: "relaxed" (default, about 80 s, 2-5 s to read each slide) or "fast" (60 s, one
-   Instagram Story; the relaxed cut becomes two Stories but plays whole as a Reel or TikTok).
+8. **Anything to leave out** (months, languages, skills, cost, biggest day, receipts).
+9. **Pace**: "relaxed" (default, about 85-95 s, 2-5 s to read each slide) or "fast" (about 65-70 s;
+   for one 60 s Instagram Story, also leave out two or three slides). The relaxed cut plays whole as
+   a Reel or TikTok.
 
 ## 3. Music, config and storyboard
 

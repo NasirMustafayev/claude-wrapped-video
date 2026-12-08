@@ -11,9 +11,12 @@ import {BEAT, DATA, TIMELINE} from './data';
 
 const FPS = 30;
 const BAR = BEAT * 4;
-const C = {
-  cream: '#F3EEE3', ink: '#161412', violet: '#6C4BFF', pink: '#FF7AB8', sun: '#FFC53D', lime: '#C8F43A',
-  orange: '#E2653A', forest: '#0F3B2D', night: '#1A1240', sky: '#55C6F5', mint: '#A3F0C4', claude: '#D97757',
+// palette from the chosen theme (THEMES in scripts/build.py); every theme fills the same roles
+const C = DATA.theme as {cream: string; ink: string; violet: string; pink: string; sun: string; lime: string; orange: string; forest: string; night: string; sky: string; mint: string; claude: string; shapes: string};
+/** blend two #rrggbb colors: k=0 gives a, k=1 gives b */
+const mix = (a: string, b: string, k: number) => {
+  const h = (c: string, i: number) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
+  return '#' + [0, 1, 2].map((i) => Math.round(h(a, i) * (1 - k) + h(b, i) * k).toString(16).padStart(2, '0')).join('');
 };
 // Bricolage for Latin scripts; Roboto Flex (has a width axis too) where Bricolage lacks letters (Cyrillic, Azerbaijani ə);
 // Noto Sans SC picks up Chinese characters.
@@ -232,7 +235,7 @@ const Shapes3D: React.FC<{t: number; d: number; flip?: boolean; opacity?: number
   if (d < 0 || !DATA.has3d) return null;
   const i = (Math.floor(t * FPS) % 120) + 1;
   const s = ip(d, [0, 0.5], [0.6, 1], EASE.back);
-  return <Img src={staticFile(`shapes/f_${String(i).padStart(4, '0')}.${DATA.ext3d}`)} style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, opacity: opacity * ip(d, [0, 0.2], [0, 1]), transform: `scale(${flip ? -s : s}, ${s})`}} />;
+  return <Img src={staticFile(`shapes/f_${String(i).padStart(4, '0')}.${DATA.ext3d}`)} style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, opacity: opacity * ip(d, [0, 0.2], [0, 1]), transform: `scale(${flip ? -s : s}, ${s})`, filter: C.shapes}} />;
 };
 
 const Grain: React.FC<{t: number}> = ({t}) => (
@@ -361,7 +364,7 @@ const Ask: React.FC<P> = ({d}) => (
 
 const Hours: React.FC<P> = ({d, t}) => (
   <AbsoluteFill style={{background: C.pink}}>
-    <Circle d={d} x={700} y={1040} r={520} color="#FF9CCB" beat />
+    <Circle d={d} x={700} y={1040} r={520} color={mix(C.pink, '#FFFFFF', 0.25)} beat />
     <Shapes3D t={t} d={d - 0.2} />
     <Star d={d - BEAT} x={900} y={500} r={100} color={C.ink} n={10} inner={0.45} />
     <Header d={d} color={C.ink} mark={C.ink} />
@@ -392,7 +395,7 @@ const Clock: React.FC<P> = ({d}) => {
   const hand = ip(d, [0.3, 1.8], [0, ((peak + 0.5) / 24) * 360 + 360], EASE.smooth);
   return (
     <AbsoluteFill style={{background: C.night}}>
-      <Glow d={d} colors={['#E2653A', '#FF7AB855']} />
+      <Glow d={d} colors={[C.orange, C.pink + '55']} />
       <Header d={d} color={C.cream} />
       <Label d={d - 0.1} text={T.clockLabel} y={360} color={C.cream} />
       <Odometer d={d - 0.2} value={DATA.peakHour} y={410} size={250} color={C.lime} />
@@ -429,7 +432,7 @@ const Guess: React.FC<P> = ({d}) => {
         const shake = Math.sin(d * 50 + i * 2) * 8 * ip(d, [0.6, 1.8], [0, 1]);
         const g = snap(ip(d - 0.1 - i * 0.08, [0, 0.4], [0, 1]));
         return (
-          <div key={m[0]} style={{position: 'absolute', left: 64, top: 640 + i * 120, width: 952 * g, height: 96, borderRadius: 20, background: '#2A2622', transform: `translateX(${shake}px)`, display: 'flex', alignItems: 'center', padding: '0 28px', boxSizing: 'border-box', gap: 24, overflow: 'hidden'}}>
+          <div key={m[0]} style={{position: 'absolute', left: 64, top: 640 + i * 120, width: 952 * g, height: 96, borderRadius: 20, background: mix(C.ink, C.cream, 0.1), transform: `translateX(${shake}px)`, display: 'flex', alignItems: 'center', padding: '0 28px', boxSizing: 'border-box', gap: 24, overflow: 'hidden'}}>
             <span style={{fontFamily: MONO, fontWeight: 700, fontSize: 36, color: C.sun}}>{i + 1}</span>
             <span style={{width: 260 - i * 30, height: 38, borderRadius: 6, background: C.cream}} />
           </div>
@@ -515,7 +518,7 @@ const Receipts: React.FC<P> = ({d}) => {
 const Langs: React.FC<P> = ({d}) => (
   <AbsoluteFill style={{background: C.forest}}>
     {[0, 1, 2, 3].map((i) => (
-      <div key={i} style={{position: 'absolute', left: 300 + i * 30, top: 1530 + i * 70, width: 900, height: 34, borderRadius: 17, background: '#C9A83A', opacity: 0.8, transform: `rotate(-14deg) translateX(${(1 - snap(ip(d - i * 0.06, [0, 0.5], [0, 1]))) * 900 - ((d * 30) % 60)}px)`}} />
+      <div key={i} style={{position: 'absolute', left: 300 + i * 30, top: 1530 + i * 70, width: 900, height: 34, borderRadius: 17, background: mix(C.sun, C.forest, 0.25), opacity: 0.8, transform: `rotate(-14deg) translateX(${(1 - snap(ip(d - i * 0.06, [0, 0.5], [0, 1]))) * 900 - ((d * 30) % 60)}px)`}} />
     ))}
     <Header d={d} color={C.mint} mark={C.lime} />
     <Label d={d - 0.05} text={T.langsLabel} y={360} color={C.mint} />
@@ -568,7 +571,7 @@ const Type: React.FC<P> = ({d}) => {
   const rowW = letters.length * (tile + gap) - gap;
   return (
     <AbsoluteFill style={{background: C.night}}>
-      <Glow d={d} colors={['#FFC53D', '#E2653A88']} />
+      <Glow d={d} colors={[C.sun, C.orange + '88']} />
       <Header d={d} color={C.cream} />
       <Label d={d - 0.05} text={T.typeLabel} y={360} color={C.sun} />
       {letters.map((ch, i) => {
@@ -615,7 +618,7 @@ const Summary: React.FC<P> = ({d, t}) => {
       {DATA.summaryTiles.map(([v, l], i) => {
         const col = i % 2, row = Math.floor(i / 2);
         return (
-          <div key={l} style={{position: 'absolute', left: 64 + col * 486, top: 1058 + row * 138, width: 466, height: 124, borderRadius: 22, background: '#C9562F', padding: '14px 24px', boxSizing: 'border-box', ...fade(4 + i)}}>
+          <div key={l} style={{position: 'absolute', left: 64 + col * 486, top: 1058 + row * 138, width: 466, height: 124, borderRadius: 22, background: mix(C.orange, C.ink, 0.12), padding: '14px 24px', boxSizing: 'border-box', ...fade(4 + i)}}>
             <div style={{fontFamily: DISPLAY, fontWeight: 800, fontStretch: '85%', fontSize: 62, lineHeight: 1, color: C.ink, letterSpacing: '-0.02em'}}>{v}</div>
             <div style={{fontFamily: MONO, fontWeight: 700, fontSize: 20, letterSpacing: '0.12em', color: C.ink, marginTop: 8, textTransform: 'uppercase'}}>{l}</div>
           </div>
@@ -629,7 +632,66 @@ const Summary: React.FC<P> = ({d, t}) => {
   );
 };
 
-const SLIDES: Record<string, React.FC<P>> = {intro: Intro, since: Since, heat: Heat, ask: Ask, hours: Hours, months: Months, clock: Clock, guess: Guess, model: Model, bigday: BigDay, receipts: Receipts, langs: Langs, chats: Chats, type: Type, summary: Summary};
+const First: React.FC<P> = ({d}) => {
+  const text = DATA.firstPrompt as string;
+  const fs = text.length < 50 ? 76 : text.length < 100 ? 62 : 52;
+  const start = BEAT * 1.5;
+  const n = Math.floor(ip(d - start, [0, Math.min(2.6, text.length * 0.03)], [0, text.length]));
+  const blink = Math.floor(d * 2.5) % 2 === 0 || n < text.length;
+  const pop = EASE.back(ip(d - start + 0.25, [0, 0.4], [0, 1]));
+  return (
+    <AbsoluteFill style={{background: C.cream}}>
+      <Flower d={d - 0.2} x={960} y={1700} r={260} color={C.violet} lobes={6} />
+      <Header d={d} color={C.ink} mark={C.claude} />
+      <Label d={d - 0.1} text={T.firstLabel} y={360} color={C.ink} />
+      <Display d={d - 0.2} lines={T.firstTitle} y={420} size={130} color={C.ink} />
+      <div style={{position: 'absolute', left: 64, top: 720, width: 952, borderRadius: 48, borderBottomLeftRadius: 8, background: C.ink, padding: '44px 52px', boxSizing: 'border-box', transform: `scale(${pop})`, transformOrigin: '0% 100%'}}>
+        <div style={{fontFamily: DISPLAY, fontWeight: 700, fontStretch: '100%', fontSize: fs, lineHeight: 1.16, letterSpacing: '-0.01em', color: C.cream, minHeight: fs * 1.16}}>
+          {text.slice(0, n)}<span style={{color: C.claude, opacity: blink ? 1 : 0}}>▍</span>
+        </div>
+      </div>
+      <Body d={d - start - 0.6} lines={[DATA.firstLine]} y={1440} size={40} color={C.ink} />
+    </AbsoluteFill>
+  );
+};
+
+const Cost: React.FC<P> = ({d, t}) => (
+  <AbsoluteFill style={{background: C.lime}}>
+    <Circle d={d} x={180} y={1560} r={300} color={mix(C.lime, C.ink, 0.12)} beat />
+    <Shapes3D t={t} d={d - 0.2} flip opacity={0.9} />
+    <Star d={d - BEAT} x={900} y={560} r={90} color={C.ink} n={8} inner={0.5} />
+    <Header d={d} color={C.ink} mark={C.ink} />
+    <Label d={d - 0.1} text={T.costLabel} y={360} color={C.ink} />
+    <Display d={d - 0.2} lines={T.costPre} y={420} size={110} color={C.ink} maxW={760} />
+    <Odometer d={d - BEAT * 2} value={DATA.cost} y={720} size={300} color={C.ink} maxW={780} />
+    <Body d={d - bt(1, 2)} lines={DATA.costLines} y={1120} size={44} color={C.ink} />
+  </AbsoluteFill>
+);
+
+const Skills: React.FC<P> = ({d}) => (
+  <AbsoluteFill style={{background: C.sun}}>
+    <Circle d={d - 0.1} x={1010} y={1640} r={300} color={C.orange} beat />
+    <Header d={d} color={C.ink} mark={C.ink} />
+    <Label d={d - 0.05} text={T.skillsLabel} y={360} color={C.ink} />
+    <Display d={d - 0.1} lines={T.skillsTitle} y={410} size={130} color={C.ink} />
+    {(DATA.skills as [string, number, string][]).map(([name, , runs], i) => {
+      const at = BEAT * (1.5 + i);
+      const s = snap(ip(d - at, [0, 0.4], [0, 1]));
+      return (
+        <div key={name} style={{position: 'absolute', left: 64, top: 720 + i * 160, display: 'flex', alignItems: 'baseline', gap: 40, opacity: ip(d - at, [0, 0.15], [0, 1]), transform: `translateX(${(1 - s) * -120}px)`}}>
+          <span style={{fontFamily: MONO, fontWeight: 700, fontSize: 60, color: C.violet}}>{i + 1}</span>
+          <div>
+            <div style={{fontFamily: DISPLAY, fontWeight: 800, fontStretch: '85%', fontSize: fitSize(name, 860, 92, 85), lineHeight: 1, color: C.ink, letterSpacing: '-0.02em', whiteSpace: 'nowrap'}}>{name}</div>
+            <div style={{fontFamily: MONO, fontSize: 26, color: C.ink, opacity: 0.75, marginTop: 6}}>{runs}</div>
+          </div>
+        </div>
+      );
+    })}
+    <Body d={d - bt(1, 2)} lines={[DATA.skillLine]} y={1380} size={46} color={C.ink} />
+  </AbsoluteFill>
+);
+
+const SLIDES: Record<string, React.FC<P>> = {first: First, cost: Cost, skills: Skills, intro: Intro, since: Since, heat: Heat, ask: Ask, hours: Hours, months: Months, clock: Clock, guess: Guess, model: Model, bigday: BigDay, receipts: Receipts, langs: Langs, chats: Chats, type: Type, summary: Summary};
 
 /* ---------------- transitions ---------------- */
 

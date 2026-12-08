@@ -3,17 +3,48 @@
 A [Claude Code](https://claude.com/claude-code) skill that turns your own Claude Code logs into a
 Spotify-Wrapped-style year-in-review video for Instagram and TikTok Stories and Reels.
 
-- 1080x1920, 30 fps, about 80 seconds (or a 60-second fast cut), plus a PNG share card
+<p align="center">
+  <img src="docs/preview.gif" width="300" alt="Preview: intro, hours, top model, API cost, skills and summary slides">
+  &nbsp;&nbsp;
+  <img src="docs/card.jpg" width="300" alt="The share card">
+</p>
+
+<p align="center"><b><a href="https://github.com/NasirMustafayev/claude-wrapped-video/raw/main/docs/example.mp4">▶ Watch a full example with sound</a></b> (90 s, the original generated music)</p>
+
+- 1080x1920, 30 fps, about 90 seconds (or a 65-second fast cut), plus a PNG share card
 - every cut lands on the beat, and the top-model reveal hits on the music's drop
 - 6 languages: English, Russian, Turkish, Azerbaijani, Chinese, Spanish
 - music and sound effects from Meta's free Sound Collection in the style you pick (Instagram and
   Facebook), or an original track synthesized for you (post anywhere)
 - clay 3D Claude symbol and shapes, pre-rendered in Blender; you don't need Blender
+- 6 color themes, with one suggested from how you work
 - runs entirely on your computer and reads only totals from your logs
 
-**Slides:** intro · first day · activity heatmap and streak · hours · loudest month · golden-hour
-clock · "guess who?" countdown · top model · biggest day · receipts (tool calls) · languages ·
+**Slides:** intro · first day · your first prompt (only if you say yes) · activity heatmap and
+streak · hours · loudest month · golden-hour clock · "guess who?" countdown · top model · biggest
+day · receipts (tool calls) · what your year would have cost at API prices · languages · top skills ·
 claude.ai chats (optional, counts you type in) · builder type · summary card.
+
+## Every slide
+
+![All the slides of an example video](docs/slides.jpg)
+
+## Themes
+
+![The hours slide in all six themes](docs/themes-hours.jpg)
+![The API-cost slide in all six themes](docs/themes-cost.jpg)
+
+Your builder type comes from your usage (mostly terminal commands, late nights, lots of reading,
+lots of writing, or a bit every day), and each type suggests a theme. You can pick any of them.
+
+| Theme | Look | Suggested for |
+|---|---|---|
+| `classic` | cream paper, violet, pink, sun, lime | anyone |
+| `midnight` | deep navy and neon | The Night Builder |
+| `sunset` | coral, peach, plum | The Rapid Shipper |
+| `ocean` | blues, teal, sand | The Deep Reader |
+| `matcha` | greens and warm yellow | The Steady Builder |
+| `terminal` | black and terminal green | The Terminal Tinkerer |
 
 ## Install
 
@@ -36,6 +67,8 @@ In Claude Code, type `/claude-wrapped-video` with a language after it, or just a
 | `/claude-wrapped-video az` | Azerbaijani |
 | `/claude-wrapped-video zh` | Chinese (Simplified) |
 | `/claude-wrapped-video es` | Spanish |
+
+![The hours slide in all six languages](docs/languages.jpg)
 
 Full language names work too (`/claude-wrapped-video Spanish`).
 
@@ -70,9 +103,14 @@ $PY scripts/build.py final my-wrapped     # my-wrapped/out/claude-wrapped.mp4 + 
 
 ## Privacy
 
-`stats.py` reads only timestamps, model names, tool names and file extensions from
-`~/.claude/projects/**/*.jsonl`. It never reads prompts, replies or file contents, never outputs
-paths or project names, and sends nothing anywhere. Everything renders on your computer.
+`stats.py` reads only timestamps, model names, token counts, tool and skill names and file extensions
+from `~/.claude/projects/**/*.jsonl`. It never reads replies or file contents, never outputs paths or
+project names, and sends nothing anywhere. Prompts are not read either, except your first prompt of
+the year when you ask for it (`--first-prompt`): it is masked (links, paths, emails, keys), Claude
+shows it to you, and it appears in the video only if you say yes. Everything renders on your computer.
+
+The API-cost slide is an estimate: your token usage priced at Claude API list prices. If you're on a
+subscription, it's not what you paid.
 
 ## Music and sound effects
 
