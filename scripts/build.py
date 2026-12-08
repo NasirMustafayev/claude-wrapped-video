@@ -8,11 +8,13 @@
 <project> is a folder holding stats.json (from stats.py) and config.json:
 
 {
+  "lang": "en",                  en, ru, tr, az, zh or es (language names work too)
   "name": "Sam",                 optional; shown as "Sam, this is" and "Sam's year"
   "city": "Lisbon",              optional; shown on the ring text and summary card
-  "type": "The Night Builder",   builder type (stats.json has a suggestion)
-  "type_line": "Your best ideas show up after dark.",
+  "type": "",                    builder type in the video's language; empty = the suggested one, translated
+  "type_line": "",
   "chats": null,                 or {"total": 62, "by_month": [["Feb", 7], ...], "note": "Not counting Projects."}
+                                 (by_month uses English month abbreviations; note in the video's language)
   "music": "generate",           "generate" (original techno track) or a path to a track you may post
   "music_drop": null,            seconds where the track's drop hits; null = detect it
   "use_3d": false,               true after blender_3d.py rendered public/spark and public/shapes
@@ -21,15 +23,16 @@
 
 Every number on screen comes from stats.json or from the chat counts the user typed into config.json.
 """
-import calendar, json, math, os, shutil, subprocess, sys
+import calendar, json, math, os, re, shutil, subprocess, sys
 from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from locales import EN_MONTHS, L, WEEKDAYS_EN, code as lang_code, plural_index  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV = os.path.expanduser(os.environ.get("CLAUDE_WRAPPED_HOME", "~/.claude-wrapped-video"))
 REMOTION = os.path.join(ENV, "remotion")
 FPS = 30
-MONTHS = list(calendar.month_abbr)[1:]
-FULL = list(calendar.month_name)[1:]
 
 # slide id, bars, transition into it, transition origin (x, y)
 SLIDES = [
@@ -51,13 +54,45 @@ SLIDES = [
 ]
 
 
-def fmt(n):
-    return f"{n:,}"
+class Text:
+    """Language-aware formatting of the strings in locales.py."""
 
+    def __init__(self, lang):
+        self.lang = lang
+        self.L = L[lang]
 
-def md(iso):
-    d = date.fromisoformat(iso)
-    return f"{MONTHS[d.month - 1]} {d.day}"
+    def up(self, s):
+        if self.lang in ("tr", "az"):
+            s = s.replace("i", "İ").replace("ı", "I")
+        return s.upper()
+
+    def num(self, n):
+        return f"{n:,}".replace(",", self.L["thou"])
+
+    def dec(self, x):
+        return f"{x:,.1f}".replace(",", "\0").replace(".", self.L["dec"]).replace("\0", self.L["thou"])
+
+    def pct(self, p):
+        p = round(p) if p >= 1 else p
+        return self.L["pct"].format(p=self.dec(p) if isinstance(p, float) else p)
+
+    def date(self, iso):
+        d = date.fromisoformat(iso)
+        return self.L["date"].format(mon=self.L["abbr"][d.month - 1], d=d.day, m=d.month)
+
+    def f(self, key_or_text, n=None, **kw):
+        s = self.L.get(key_or_text, key_or_text) if isinstance(key_or_text, str) else key_or_text
+        if isinstance(s, list):
+            return [self.f(x, n, **kw) for x in s]
+
+        def word(m):
+            forms = self.L["plural"][m.group(1)]
+            return forms[min(plural_index(self.lang, n if n is not None else 2), len(forms) - 1)]
+
+        s = re.sub(r"\{(\w+)_w\}", word, s)
+        if n is not None and "n" not in kw:
+            kw["n"] = self.dec(n) if isinstance(n, float) else self.num(n)
+        return s.format(**kw)
 
 
 def split2(text):
@@ -72,7 +107,7 @@ def type_lines(name):
     w = name.split()
     if len(w) <= 3:
         return w
-    if w[0].lower() == "the":
+    if w[0].lower() in ("the", "el", "la"):
         return [w[0], " ".join(w[1:-1]), w[-1]]
     return [" ".join(w[:-1]), w[-1]]
 
@@ -120,6 +155,8 @@ def music_plan(project, cfg, model_bar, total_bars):
 
 def build_data(project):
     s, cfg = load(project)
+    T = Text(lang_code(cfg.get("lang")))
+    lang = T.lang
     os.makedirs(os.path.join(project, "build"), exist_ok=True)
     os.makedirs(os.path.join(project, "public"), exist_ok=True)
     os.makedirs(os.path.join(project, "out"), exist_ok=True)
@@ -146,75 +183,97 @@ def build_data(project):
 
     # ---- words and numbers (all from stats.json / config.json)
     name, city = (cfg.get("name") or "").strip(), (cfg.get("city") or "").strip()
-    since = md(s["first_day"])
+    since = T.date(s["first_day"])
     first = date.fromisoformat(s["first_day"])
     last = date.fromisoformat(s["last_day"])
-    hours = s["active_hours"]
+    hours = float(s["active_hours"])
     full_days = hours / 24
     if full_days >= 1.5:
-        hl1 = f"That's nearly {math.ceil(full_days)} full days," if full_days % 1 >= 0.75 else f"That's over {int(full_days)} full days,"
+        hl1 = T.f("hours_nearly", math.ceil(full_days)) if full_days % 1 >= 0.75 else T.f("hours_over", int(full_days))
     else:
-        hl1 = "Every hour of it real work,"
+        hl1 = T.f("hours_small")
     months = s["hours_by_month"]
     top = max(months, key=lambda m: m[1])
+    top_i = EN_MONTHS.index(top[0])
     peak = int(s["busiest_hour"][:2])
-    mood = ("You're a night builder." if peak >= 21 or peak <= 3 else "You're an early riser." if peak <= 11
-            else "You build in broad daylight." if peak <= 17 else "Evenings are your thing.")
-    models = [[m, p] for m, p in s["model_share_pct"] if p > 0] or [["Claude", 100.0]]
+    mood = T.f("mood_night" if peak >= 21 or peak <= 3 else "mood_early" if peak <= 11 else "mood_day" if peak <= 17 else "mood_evening")
+    weekday = T.L["weekdays"][WEEKDAYS_EN.index(s["busiest_weekday"])]
+    models = [[m, p, T.pct(p)] for m, p in s["model_share_pct"] if p > 0] or [["Claude", 100.0, T.pct(100)]]
     tools = dict(s["top_tools"])
-    receipts = [{"n": fmt(s["tool_calls_total"]), "l": "tool calls in total", "foot": "Busy hands."}]
-    for key, label, foot in (("Bash", "terminal commands", "Mostly Bash."), ("Read", "file reads", "Read first, then build."),
-                             ("Write", "file writes", "New things, made."), ("Edit", "edits", "Small fixes add up.")):
+    receipts = [{"n": T.num(s["tool_calls_total"]), "l": T.f("r_tools"), "foot": T.f("f_tools")}]
+    for key, k in (("Bash", "bash"), ("Read", "read"), ("Write", "write"), ("Edit", "edit")):
         if tools.get(key):
-            receipts.append({"n": fmt(tools[key]), "l": label, "foot": foot})
-    receipts.append({"n": str(s["sessions"]), "l": "sessions", "foot": f"Since {since}."})
+            receipts.append({"n": T.num(tools[key]), "l": T.f("r_" + k), "foot": T.f("f_" + k)})
+    receipts.append({"n": T.num(s["sessions"]), "l": T.f("r_sessions"), "foot": T.f("f_sessions", date=since)})
     receipts = receipts[:6]
-    langs = s.get("languages_by_edits") or []
+    langs = [[l, n, T.f("edits", n)] for l, n in (s.get("languages_by_edits") or [])]
     streak = s["longest_streak_days"]
-    streak_lines = ([f"Longest streak: {streak} days in a row,", f"{md(s['streak_from'])} to {md(s['streak_to'])}."]
-                    if streak > 1 else [f"{s['active_days']} days you showed up."])
+    streak_lines = (T.f("streak", streak, a=T.date(s["streak_from"]), b=T.date(s["streak_to"]))
+                    if streak > 1 else [T.f("streak_one", s["active_days"])])
     heat = []
     for m in range(first.month, last.month + 1):
         n = calendar.monthrange(year, m)[1]
-        heat.append({"m": m - 1, "name": MONTHS[m - 1], "from": first.day if m == first.month else 1,
+        heat.append({"m": m - 1, "name": T.up(T.L["abbr"][m - 1]), "from": first.day if m == first.month else 1,
                      "to": last.day if m == last.month else n})
-    type_name = cfg.get("type") or s.get("suggested_type") or "The Builder"
-    type_line = cfg.get("type_line") or s.get("suggested_type_line") or ""
+    tid = s.get("suggested_type_id") or "steady"
+    type_name = cfg.get("type") or T.L["types"][tid][0]
+    type_line = cfg.get("type_line") or ("" if cfg.get("type") else T.L["types"][tid][1])
     tl = type_lines(type_name)
-    core = max(tl, key=len).upper()
+    core = T.up(max(type_name.split(), key=len))
     if len(core) > 12:
         core = "".join(ch for ch in core if ch.isalnum())
     if len(core) > 12:
-        core = tl[-1].upper()[:12]
+        core = T.up(tl[-1])[:12]
     tiles = list(core)
     chats = None
     if cfg.get("chats"):
         c = cfg["chats"]
-        chats = {"total": int(c["total"]), "months": [[m, int(v)] for m, v in c.get("by_month", [])],
-                 "note": c.get("note", "Saved chats on claude.ai.")}
-    tiles6 = [[str(hours), "Hours with Claude"], [str(s["active_days"]), "Days active"],
-              [fmt(s["tool_calls_total"]), "Tool calls"], [s["busiest_hour"], "Golden hour"],
-              [f"{streak} days", "Longest streak"]]
-    tiles6.append([str(chats["total"]), "Saved chats"] if chats else [str(s["sessions"]), "Sessions"])
-    ring = " · ".join(x for x in ["CLAUDE WRAPPED", f"SINCE {since.upper()}", city.upper()] if x) + " · "
+        cm = []
+        for m, v in c.get("by_month", []):
+            i = EN_MONTHS.index(m[:3].title()) if m[:3].title() in EN_MONTHS else None
+            cm.append([T.up(T.L["abbr"][i]) if i is not None else m, int(v)])
+        chats = {"total": int(c["total"]), "months": cm, "note": c.get("note") or T.f("chats_note"),
+                 "post": T.f("chats_post", int(c["total"]))}
+    tiles6 = [[T.dec(hours), T.f("t_hours")], [T.num(s["active_days"]), T.f("t_days")],
+              [T.num(s["tool_calls_total"]), T.f("t_tools")], [s["busiest_hour"], T.f("t_golden")],
+              [T.f("t_streak_val", streak), T.f("t_streak")]]
+    tiles6.append([T.num(chats["total"]), T.f("t_chats")] if chats else [T.num(s["sessions"]), T.f("t_sessions")])
+    since_up = T.up(T.f("since_prefix", date=since))
+    ring = " · ".join(x for x in ["CLAUDE WRAPPED", since_up, T.up(city)] if x) + " · "
     while len(ring) < 44:
         ring += ring
+    t = {  # fixed words on the slides
+        "introLabel": T.f("intro_label_name", name=name) if name else T.f("intro_label"),
+        "introTitle": T.f("intro_title", year=year), "introBody": T.f("intro_body"),
+        "sinceLabel": T.f("since_label"), "sinceTitle": T.f("since_title"),
+        "heatLabel": T.f("heat_label"), "heatTitle": T.f("heat_title"), "heatWord": T.f("heat_word", s["active_days"]),
+        "ask": T.f("ask"), "hoursLabel": T.f("hours_label"), "hoursPre": T.f("hours_pre"),
+        "hoursPost": T.f("hours_post", hours), "monthsLabel": T.f("months_label"), "clockLabel": T.f("clock_label"),
+        "modelLabel": T.f("model_label"), "guess": T.f("guess"), "lineup": T.f("lineup"),
+        "bigdayLabel": T.f("bigday_label"), "bigdayPost": T.f("bigday_post", float(s["biggest_day_hours"])),
+        "receiptsLabel": T.f("receipts_label"), "receiptsTitle": T.f("receipts_title"),
+        "langsLabel": T.f("langs_label"), "langsTitle": T.f("langs_title"), "chatsLabel": T.f("chats_label"),
+        "peak": T.up(T.f("peak")), "typeLabel": T.f("type_label"),
+        "sumType": T.up(T.f("sum_type")), "sumModels": T.up(T.f("sum_models")), "sumLangs": T.up(T.f("sum_langs")),
+        "madeWith": T.up(T.f("made_with")),
+    }
     data = {
+        "lang": lang, "font": T.L["font"], "dec": T.L["dec"], "t": t,
         "year": year, "name": name, "has3d": bool(cfg.get("use_3d")) and os.path.isdir(os.path.join(project, "public", "spark")),
-        "ringText": ring[:60], "sinceLabel": since, "sinceLine": "The first day in your Claude Code logs.",
-        "activeDates": s["active_dates"], "heatMonths": heat, "days": s["active_days"],
+        "ringText": ring[:60], "sinceLabel": since, "sinceLine": T.f("since_line"),
+        "activeDates": s["active_dates"], "heatMonths": heat, "days": T.num(s["active_days"]),
         "streakFrom": s["streak_from"], "streakTo": s["streak_to"], "streakLines": streak_lines,
-        "hours": str(hours), "hoursLines": [hl1, f"across {s['sessions']} sessions."],
-        "topMonthFull": FULL[MONTHS.index(top[0])], "monthHours": months,
-        "topMonthLine": f"{top[1]} hours of building in {FULL[MONTHS.index(top[0])]} alone.",
+        "hours": T.dec(hours), "hoursLines": [hl1, T.f("hours_sessions", s["sessions"])],
+        "topMonthFull": T.L["months"][top_i], "monthHours": [[T.up(T.L["abbr"][EN_MONTHS.index(m)]), h] for m, h in months],
+        "topMonthLine": T.f("top_month_line", float(top[1]), month_in=T.L["month_in"][top_i]),
         "hourly": s["events_by_hour"], "peakHour": s["busiest_hour"],
-        "hourLines": [mood, f"Busiest day of the week: {s['busiest_weekday']}."],
-        "models": models, "modelLines": [f"{round(models[0][1])}% of Claude's replies", f"came from {models[0][0]}."],
-        "bigDayLabel": md(s["biggest_day"]), "bigDayHours": str(s["biggest_day_hours"]),
-        "receipts": receipts, "langs": langs, "langLine": f"{langs[0][0]} was your song of the year." if langs else "",
+        "hourLines": [mood, T.f("weekday_line", day=weekday)],
+        "models": models, "modelLines": T.f("model_lines", p=models[0][2], m=models[0][0]),
+        "bigDayLabel": T.date(s["biggest_day"]), "bigDayHours": T.dec(float(s["biggest_day_hours"])),
+        "receipts": receipts, "langs": langs, "langLine": T.f("lang_line", lang=langs[0][0]) if langs else "",
         "chats": chats, "typeTiles": tiles, "typeLines": tl, "typeLineSplit": split2(type_line), "typeName": type_name,
-        "summaryTitle": [f"{name}'s year" if name else "My year", "with Claude"],
-        "summarySub": " · ".join(x for x in [f"SINCE {since.upper()}", city.upper()] if x), "summaryTiles": tiles6,
+        "summaryTitle": T.f("sum_title_name", name=name) if name else T.f("sum_title"),
+        "summarySub": " · ".join(x for x in [since_up, T.up(city)] if x), "summaryTiles": tiles6,
     }
     ts = ("// Written by scripts/build.py. Do not edit by hand: change config.json and run build.py data again.\n"
           f"export const BEAT = {beat!r};\nexport const DURATION = {duration!r};\n"
@@ -233,7 +292,7 @@ def build_data(project):
         ev["pop"].append(round(t["intro"] + bar, 3))
     json.dump(ev, open(os.path.join(project, "build", "events.json"), "w"), indent=1)
     json.dump(mp, open(os.path.join(project, "build", "music.json"), "w"), indent=1)
-    summary = {"duration_s": round(duration, 2), "bpm": mp["bpm"], "music": mp["note"], "slides": " | ".join(f"{x['id']} {x['at']:.1f}s" for x in timeline),
+    summary = {"lang": lang, "duration_s": round(duration, 2), "bpm": mp["bpm"], "music": mp["note"], "slides": " | ".join(f"{x['id']} {x['at']:.1f}s" for x in timeline),
                "has3d": data["has3d"], "hidden": sorted(hide)}
     print(json.dumps(summary, indent=1))
     return summary
@@ -242,6 +301,10 @@ def build_data(project):
 def remotion(project, *args):
     if not os.path.isdir(os.path.join(REMOTION, "node_modules")):
         sys.exit("Render environment missing. Run scripts/setup.sh first.")
+    want = json.load(open(os.path.join(HERE, "..", "template", "package.json")))["dependencies"]
+    have = json.load(open(os.path.join(REMOTION, "package.json")))["dependencies"]
+    if want != have:
+        sys.exit("The skill was updated and needs new packages. Run scripts/setup.sh again.")
     shutil.copy(os.path.join(project, "build", "data.ts"), os.path.join(REMOTION, "src", "data.ts"))
     # keep the Reel in the env in step with the skill's template
     shutil.copy(os.path.join(HERE, "..", "template", "src", "Reel.tsx"), os.path.join(REMOTION, "src", "Reel.tsx"))

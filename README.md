@@ -14,7 +14,22 @@ claude.ai chats (optional, counts you type in) · builder type · summary card.
 git clone <this repo> ~/.claude/skills/claude-wrapped-video
 ```
 
-Then ask Claude Code: **"Make my Claude Wrapped video."** The skill checks the tools, shows you your
+Then ask Claude Code: **"Make my Claude Wrapped video."** or type `/claude-wrapped-video` with a
+language after it:
+
+| Command | Video language |
+|---|---|
+| `/claude-wrapped-video` or `/claude-wrapped-video en` | English |
+| `/claude-wrapped-video ru` | Russian |
+| `/claude-wrapped-video tr` | Turkish |
+| `/claude-wrapped-video az` | Azerbaijani |
+| `/claude-wrapped-video zh` | Chinese (Simplified) |
+| `/claude-wrapped-video es` | Spanish |
+
+Full language names work too (`/claude-wrapped-video Spanish`). To add a language, copy the `en`
+block in `scripts/locales.py` and translate it.
+
+ The skill checks the tools, shows you your
 stats first, asks a few questions (name, builder type, music, 3D), shows a preview contact sheet, and
 renders the final video.
 
@@ -28,7 +43,7 @@ Manual use:
 sh scripts/setup.sh
 PY=~/.claude-wrapped-video/venv/bin/python
 mkdir my-wrapped && $PY scripts/stats.py --out my-wrapped/stats.json
-# write my-wrapped/config.json (see the top of scripts/build.py)
+# write my-wrapped/config.json (see the top of scripts/build.py), e.g. {"lang": "es"}
 $PY scripts/build.py data my-wrapped
 $PY scripts/build.py preview my-wrapped   # contact sheet in my-wrapped/build/
 $PY scripts/build.py final my-wrapped     # my-wrapped/out/claude-wrapped.mp4 + card
@@ -51,7 +66,7 @@ the video anywhere. You can use your own track instead; only use music you have 
 - Code: MIT (see LICENSE).
 - Design ideas (palette, card layout) are inspired by
   [nateherkai/claude-wrapped](https://github.com/nateherkai/claude-wrapped) (MIT). No code from it is used.
-- Fonts: Bricolage Grotesque and JetBrains Mono, SIL Open Font License, via Fontsource.
+- Fonts: Bricolage Grotesque, JetBrains Mono, Roboto Flex and Noto Sans SC, SIL Open Font License, via Fontsource.
 - Rendering: [Remotion](https://www.remotion.dev). Free for individuals and small companies; larger
   companies need a Remotion company license, see remotion.dev/license.
 - Claude symbol path from [Simple Icons](https://simpleicons.org) (CC0 data). Claude and the Claude

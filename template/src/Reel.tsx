@@ -3,6 +3,8 @@
 import '@fontsource-variable/bricolage-grotesque/wdth.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource-variable/roboto-flex/wdth.css';
+import '@fontsource-variable/noto-sans-sc';
 import React, {useEffect, useState} from 'react';
 import {AbsoluteFill, Easing, Img, continueRender, delayRender, interpolate, spring, staticFile, useCurrentFrame} from 'remotion';
 import {BEAT, DATA, TIMELINE} from './data';
@@ -13,8 +15,11 @@ const C = {
   cream: '#F3EEE3', ink: '#161412', violet: '#6C4BFF', pink: '#FF7AB8', sun: '#FFC53D', lime: '#C8F43A',
   orange: '#E2653A', forest: '#0F3B2D', night: '#1A1240', sky: '#55C6F5', mint: '#A3F0C4', claude: '#D97757',
 };
-const DISPLAY = '"Bricolage Grotesque Variable", sans-serif';
-const MONO = '"JetBrains Mono", monospace';
+// Bricolage for Latin scripts; Roboto Flex (has a width axis too) where Bricolage lacks letters (Cyrillic, Azerbaijani ə);
+// Noto Sans SC picks up Chinese characters.
+const DISPLAY = DATA.font === 'flex' ? '"Roboto Flex Variable", "Noto Sans SC Variable", sans-serif' : '"Bricolage Grotesque Variable", "Noto Sans SC Variable", sans-serif';
+const MONO = '"JetBrains Mono", "Noto Sans SC Variable", monospace';
+const T = DATA.t;
 // Claude symbol (Simple Icons, CC0 path data). Claude is a trademark of Anthropic; shown unaltered to say what the video is about.
 const CLAUDE_PATH = 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z';
 
@@ -35,10 +40,18 @@ const rnd = (i: number, k = 1) => {
 };
 const bt = (bars: number, beats = 0) => bars * BAR + beats * BEAT;
 
+/** width of display text at a size */
+const textW = (text: string, size: number) => {
+  const c = document.createElement('canvas').getContext('2d')!;
+  c.font = `800 ${size}px ${DISPLAY}`;
+  (c as unknown as {fontStretch: string}).fontStretch = 'condensed';
+  return c.measureText(text).width;
+};
+
 /** largest font size (<= max) at which the text fits maxW, for the condensed display face */
 const fitSize = (text: string, maxW: number, max: number, stretch = 75, weight = 800) => {
   const c = document.createElement('canvas').getContext('2d')!;
-  c.font = `${weight} 100px "Bricolage Grotesque Variable"`;
+  c.font = `${weight} 100px ${DISPLAY}`;
   (c as unknown as {fontStretch: string}).fontStretch = stretch <= 80 ? 'condensed' : stretch <= 90 ? 'semi-condensed' : 'normal';
   const w = c.measureText(text).width;
   return Math.min(max, Math.floor((maxW / Math.max(1, w)) * 100 * 0.97));
@@ -48,12 +61,9 @@ const useMyFonts = () => {
   const [ok, setOk] = useState(false);
   const [h] = useState(() => delayRender('fonts'));
   useEffect(() => {
-    Promise.all([
-      document.fonts.load('800 100px "Bricolage Grotesque Variable"', 'Aa0'),
-      document.fonts.load('600 100px "Bricolage Grotesque Variable"', 'Aa0'),
-      document.fonts.load('400 100px "JetBrains Mono"', 'Aa0'),
-      document.fonts.load('700 100px "JetBrains Mono"', 'Aa0'),
-    ]).then(() => document.fonts.ready).then(() => {
+    const text = JSON.stringify(DATA) + 'Aa0123456789';
+    const fams = DISPLAY.split(',').slice(0, 2).concat(MONO.split(',').slice(0, 1)).map((f) => f.trim());
+    Promise.all(fams.flatMap((f) => ['400', '600', '700', '800'].map((w) => document.fonts.load(`${w} 100px ${f}`, text)))).then(() => document.fonts.ready).then(() => {
       setOk(true);
       continueRender(h);
     });
@@ -252,7 +262,7 @@ const Bars: React.FC<{d: number; items: [string, number][]; base: number; hMax: 
           <React.Fragment key={m + i}>
             <div style={{position: 'absolute', left: x, top: base - h, width: bw, height: h, borderRadius: Math.min(26, bw / 3), background: top ? hiColor : color}} />
             <div style={{position: 'absolute', left: x - 10, width: bw + 20, top: base - h - (small ? 44 : 58), textAlign: 'center', fontFamily: MONO, fontWeight: 700, fontSize: small ? 28 : 36, color: top && small ? hiColor : labelColor, opacity: g}}>{fmt(v)}</div>
-            <div style={{position: 'absolute', left: x - 10, width: bw + 20, top: base + 16, textAlign: 'center', fontFamily: MONO, fontWeight: 700, fontSize: small ? 24 : 32, letterSpacing: '0.08em', color: labelColor}}>{m.toUpperCase()}</div>
+            <div style={{position: 'absolute', left: x - 10, width: bw + 20, top: base + 16, textAlign: 'center', fontFamily: MONO, fontWeight: 700, fontSize: small ? 24 : 32, letterSpacing: '0.08em', color: labelColor}}>{m}</div>
           </React.Fragment>
         );
       })}
@@ -267,11 +277,11 @@ const Intro: React.FC<P> = ({d, t}) => (
   <AbsoluteFill style={{background: C.cream}}>
     <Circle d={d - 0.1} x={930} y={430} r={250} color={C.violet} beat />
     <Flower d={d - bt(0, 2)} x={110} y={1800} r={230} color={C.orange} lobes={5} />
-    <Label d={d - bt(0, 1)} text={DATA.name ? `${DATA.name}, this is` : 'This is'} y={340} color={C.ink} />
-    <Display d={d - bt(0, 1.5)} lines={[`Your ${DATA.year}`, 'Claude', 'Wrapped']} y={395} size={205} color={C.ink} stagger={0.16} maxW={760} />
+    <Label d={d - bt(0, 1)} text={T.introLabel} y={340} color={C.ink} />
+    <Display d={d - bt(0, 1.5)} lines={T.introTitle} y={395} size={205} color={C.ink} stagger={0.16} maxW={760} />
     <RingText d={d - bt(1, 2)} x={620} y={1260} r={240} text={DATA.ringText} color={C.orange} />
     <Spark3D t={t} d={d - bt(1)} x={620} y={1260} size={520} speed={0.7} />
-    <Body d={d - bt(2)} lines={['Every session, every late night,', 'wrapped into one story.']} y={1560} size={40} color={C.ink} />
+    <Body d={d - bt(2)} lines={T.introBody} y={1560} size={40} color={C.ink} />
   </AbsoluteFill>
 );
 
@@ -279,8 +289,8 @@ const Since: React.FC<P> = ({d}) => (
   <AbsoluteFill style={{background: C.violet}}>
     <Circle d={d} x={540} y={1060} r={ip(d, [0, 1.9], [300, 420])} color={C.sun} />
     <Header d={d} color={C.cream} mark={C.sun} />
-    <Label d={d - 0.1} text="Where it started" y={360} color={C.cream} />
-    <Display d={d - 0.2} lines={['It all', 'started on']} y={420} size={130} color={C.cream} />
+    <Label d={d - 0.1} text={T.sinceLabel} y={360} color={C.cream} />
+    <Display d={d - 0.2} lines={T.sinceTitle} y={420} size={130} color={C.cream} />
     <Display d={d - BEAT * 1.5} lines={[DATA.sinceLabel]} y={880} size={320} color={C.ink} align="center" />
     <Body d={d - BEAT * 2.5} lines={[DATA.sinceLine]} y={1300} size={42} color={C.ink} align="center" />
   </AbsoluteFill>
@@ -301,10 +311,10 @@ const Heat: React.FC<P> = ({d}) => {
   return (
     <AbsoluteFill style={{background: C.lime}}>
       <Header d={d} color={C.ink} mark={C.ink} />
-      <Label d={d - 0.1} text="Showing up" y={360} color={C.ink} />
-      <Display d={d - 0.2} lines={['You opened', 'Claude Code on']} y={420} size={120} color={C.ink} />
-      <Odometer d={d - BEAT * 2} value={`${DATA.days}`} y={636} size={150} color={C.violet} maxW={300} />
-      <Display d={d - BEAT * 2.5} lines={['days.']} x={64 + Math.round(fitSize(`${DATA.days}`, 300, 150) * 0.48 * `${DATA.days}`.length) + 24} y={640} size={120} color={C.ink} />
+      <Label d={d - 0.1} text={T.heatLabel} y={360} color={C.ink} />
+      <Display d={d - 0.2} lines={T.heatTitle} y={420} size={120} color={C.ink} />
+      <Odometer d={d - BEAT * 2} value={DATA.days} y={636} size={150} color={C.violet} maxW={300} />
+      <Display d={d - BEAT * 2.5} lines={[T.heatWord]} x={64 + Math.round(textW(DATA.days, fitSize(DATA.days, 300, 150)) * 0.97) + 28} y={640} size={120} color={C.ink} />
       {months.map((mo, mi) => {
         const off = (new Date(Date.UTC(DATA.year, mo.m, 1)).getUTCDay() + 6) % 7;
         const bx = 64 + (mi % cols) * (blockW + colGap);
@@ -312,7 +322,7 @@ const Heat: React.FC<P> = ({d}) => {
         const nDays = new Date(Date.UTC(DATA.year, mo.m + 1, 0)).getUTCDate();
         return (
           <React.Fragment key={mo.name}>
-            <div style={{position: 'absolute', left: bx, top: by - 42, fontFamily: MONO, fontWeight: 700, fontSize: 26, letterSpacing: '0.12em', color: C.ink, opacity: ip(d - 0.6 - mi * 0.08, [0, 0.2], [0, 1])}}>{mo.name.toUpperCase()}</div>
+            <div style={{position: 'absolute', left: bx, top: by - 42, fontFamily: MONO, fontWeight: 700, fontSize: 26, letterSpacing: '0.12em', color: C.ink, opacity: ip(d - 0.6 - mi * 0.08, [0, 0.2], [0, 1])}}>{mo.name}</div>
             {Array.from({length: nDays}, (_, k) => {
               const day = k + 1;
               const iso = `${DATA.year}-${String(mo.m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -343,10 +353,9 @@ const Ask: React.FC<P> = ({d}) => (
       return <div key={i} style={{position: 'absolute', left: 540 - 900 * k, top: 960 - 900 * k, width: 1800 * k, height: 1800 * k, borderRadius: '50%', border: `${10 * (1 - k) + 2}px solid ${C.pink}`, opacity: 1 - k}} />;
     })}
     <Header d={d} color={C.cream} />
-    <Display d={d - 0.05} lines={['How long']} y={600} size={190} color={C.cream} align="center" />
-    <Display d={d - BEAT} lines={['did we']} y={780} size={190} color={C.cream} align="center" />
-    <Display d={d - BEAT * 2} lines={['build']} y={960} size={190} color={C.pink} align="center" />
-    <Display d={d - BEAT * 3} lines={['together?']} y={1140} size={190} color={C.pink} align="center" />
+    {T.ask.map((w: string, i: number) => (
+      <Display key={i} d={d - (i ? BEAT * i : 0.05)} lines={[w]} y={600 + i * 180} size={190} color={i < 2 ? C.cream : C.pink} align="center" />
+    ))}
   </AbsoluteFill>
 );
 
@@ -356,10 +365,10 @@ const Hours: React.FC<P> = ({d, t}) => (
     <Shapes3D t={t} d={d - 0.2} />
     <Star d={d - BEAT} x={900} y={500} r={100} color={C.ink} n={10} inner={0.45} />
     <Header d={d} color={C.ink} mark={C.ink} />
-    <Label d={d - 0.1} text="Time well spent" y={360} color={C.ink} />
-    <Display d={d - 0.2} lines={['You spent']} y={560} size={120} color={C.ink} />
+    <Label d={d - 0.1} text={T.hoursLabel} y={360} color={C.ink} />
+    <Display d={d - 0.2} lines={[T.hoursPre]} y={560} size={120} color={C.ink} maxW={740} />
     <Odometer d={d - 0.35} value={DATA.hours} y={690} size={400} color={C.ink} />
-    <Display d={d - BEAT * 3} lines={['hours with Claude.']} y={1080} size={120} color={C.ink} />
+    <Display d={d - BEAT * 3} lines={[T.hoursPost]} y={1080} size={120} color={C.ink} />
     <Body d={d - bt(1)} lines={DATA.hoursLines} y={1300} size={46} color={C.ink} />
   </AbsoluteFill>
 );
@@ -368,9 +377,9 @@ const Months: React.FC<P> = ({d}) => (
   <AbsoluteFill style={{background: C.orange}}>
     <Flower d={d - 0.2} x={980} y={440} r={170} color={C.sun} lobes={6} />
     <Header d={d} color={C.ink} mark={C.cream} />
-    <Label d={d - 0.1} text="Your loudest month" y={360} color={C.ink} />
+    <Label d={d - 0.1} text={T.monthsLabel} y={360} color={C.ink} />
     <Display d={d - 0.2} lines={[DATA.topMonthFull]} y={410} size={260} color={C.cream} maxW={860} />
-    <Bars d={d} items={DATA.monthHours} base={1300} hMax={520} delay={0.5} step={BEAT * 0.5 * Math.min(1, 5 / DATA.monthHours.length)} hiColor={C.lime} color={C.ink} labelColor={C.ink} fmt={(v) => v.toFixed(1)} small={DATA.monthHours.length > 6} />
+    <Bars d={d} items={DATA.monthHours} base={1300} hMax={520} delay={0.5} step={BEAT * 0.5 * Math.min(1, 5 / DATA.monthHours.length)} hiColor={C.lime} color={C.ink} labelColor={C.ink} fmt={(v) => v.toFixed(1).replace('.', DATA.dec)} small={DATA.monthHours.length > 6} />
     <Body d={d - bt(1)} lines={[DATA.topMonthLine]} y={1410} size={42} color={C.ink} />
   </AbsoluteFill>
 );
@@ -385,7 +394,7 @@ const Clock: React.FC<P> = ({d}) => {
     <AbsoluteFill style={{background: C.night}}>
       <Glow d={d} colors={['#E2653A', '#FF7AB855']} />
       <Header d={d} color={C.cream} />
-      <Label d={d - 0.1} text="Your golden hour" y={360} color={C.cream} />
+      <Label d={d - 0.1} text={T.clockLabel} y={360} color={C.cream} />
       <Odometer d={d - 0.2} value={DATA.peakHour} y={410} size={250} color={C.lime} />
       <svg width={1080} height={1920} style={{position: 'absolute', inset: 0}}>
         {hourly.map((v, h) => {
@@ -414,8 +423,8 @@ const Guess: React.FC<P> = ({d}) => {
   return (
     <AbsoluteFill style={{background: C.ink}}>
       <Header d={d} color={C.cream} />
-      <Label d={d - 0.05} text="Your top model" y={360} color={C.sun} />
-      <Display d={d - 0.1} lines={['Guess who?']} y={410} size={170} color={C.cream} />
+      <Label d={d - 0.05} text={T.modelLabel} y={360} color={C.sun} />
+      <Display d={d - 0.1} lines={[T.guess]} y={410} size={170} color={C.cream} />
       {DATA.models.slice(0, 4).map((m, i) => {
         const shake = Math.sin(d * 50 + i * 2) * 8 * ip(d, [0.6, 1.8], [0, 1]);
         const g = snap(ip(d - 0.1 - i * 0.08, [0, 0.4], [0, 1]));
@@ -441,11 +450,11 @@ const Model: React.FC<P> = ({d, t}) => {
       <Circle d={d - BEAT} x={90} y={1650} r={170} color={C.violet} />
       <Spark3D t={t} d={d - BEAT * 0.5} x={850} y={860} size={390} speed={1.4} />
       <Header d={d} color={C.ink} mark={C.ink} />
-      <Label d={d - 0.05} text="Your top model" y={360} color={C.ink} />
+      <Label d={d - 0.05} text={T.modelLabel} y={360} color={C.ink} />
       <Display d={d - 0.1} lines={[DATA.models[0][0]]} y={420} size={330} color={C.ink} stagger={0} />
       <Body d={d - BEAT * 2} lines={DATA.modelLines} y={760} size={54} color={C.ink} weight={700} />
-      {rest.length ? <Label d={d - bt(1)} text="The rest of your lineup" y={990} color={C.ink} size={28} /> : null}
-      {rest.map(([name, v], i) => {
+      {rest.length ? <Label d={d - bt(1)} text={T.lineup} y={990} color={C.ink} size={28} /> : null}
+      {rest.map(([name, v, lab], i) => {
         const at = bt(1, 1) + i * BEAT;
         const g = snap(ip(d - at, [0, 0.5], [0, 1]));
         const w = Math.max(14, (v / 100) * 560) * g;
@@ -455,7 +464,7 @@ const Model: React.FC<P> = ({d, t}) => {
             <div style={{flex: 1, height: 44, borderRadius: 12, background: 'rgba(22,20,18,.14)', position: 'relative', overflow: 'hidden'}}>
               <div style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: w, borderRadius: 12, background: C.ink}} />
             </div>
-            <span style={{width: 120, textAlign: 'right', fontFamily: MONO, fontSize: 34}}>{v < 1 ? `${v}%` : `${Math.round(v)}%`}</span>
+            <span style={{width: 120, textAlign: 'right', fontFamily: MONO, fontSize: 34}}>{lab}</span>
           </div>
         );
       })}
@@ -468,10 +477,10 @@ const BigDay: React.FC<P> = ({d}) => (
   <AbsoluteFill style={{background: C.sky}}>
     <Flower d={d - 0.1} x={880} y={1260} r={300} color={C.cream} lobes={8} spin={30} />
     <Header d={d} color={C.ink} mark={C.ink} />
-    <Label d={d - 0.05} text="Your biggest day" y={360} color={C.ink} />
+    <Label d={d - 0.05} text={T.bigdayLabel} y={360} color={C.ink} />
     <Display d={d - 0.1} lines={[DATA.bigDayLabel]} y={420} size={300} color={C.ink} />
     <Odometer d={d - BEAT} value={DATA.bigDayHours} y={800} size={300} color={C.violet} maxW={340} />
-    <Display d={d - BEAT * 1.6} lines={['hours in', 'one day.']} x={430} y={830} size={120} color={C.ink} />
+    <Display d={d - BEAT * 1.6} lines={T.bigdayPost} x={430} y={830} size={120} color={C.ink} />
   </AbsoluteFill>
 );
 
@@ -483,8 +492,8 @@ const Receipts: React.FC<P> = ({d}) => {
   return (
     <AbsoluteFill style={{background: C.violet}}>
       <Header d={d} color={C.cream} mark={C.lime} />
-      <Label d={d - 0.05} text="The receipts" y={360} color={C.cream} />
-      <Display d={d - 0.1} lines={['We counted the', 'little things too.']} y={410} size={118} color={C.mint} />
+      <Label d={d - 0.05} text={T.receiptsLabel} y={360} color={C.cream} />
+      <Display d={d - 0.1} lines={T.receiptsTitle} y={410} size={118} color={C.mint} />
       {DATA.receipts.map((c, i) => {
         const L = looks[i % looks.length];
         const col = i % 2, row = Math.floor(i / 2);
@@ -494,7 +503,7 @@ const Receipts: React.FC<P> = ({d}) => {
         return (
           <div key={c.l} style={{position: 'absolute', left: 64 + col * 486, top: 660 + row * 270, width: 466, height: 250, borderRadius: 30, background: L.bg, color: L.fg, padding: '26px 30px', boxSizing: 'border-box', transform: `scale(${s}) rotate(${(1 - s) * (col ? 8 : -8)}deg)`}}>
             <div style={{fontFamily: DISPLAY, fontWeight: 800, fontStretch: '85%', fontSize: 92, lineHeight: 1, letterSpacing: '-0.03em', color: L.num ?? L.fg}}>{c.n}</div>
-            <div style={{fontFamily: DISPLAY, fontWeight: 700, fontSize: 38, marginTop: 8}}>{c.l}</div>
+            <div style={{fontFamily: DISPLAY, fontWeight: 700, fontSize: fitSize(c.l, 400, 38, 100, 700), marginTop: 8, whiteSpace: 'nowrap'}}>{c.l}</div>
             <div style={{fontFamily: MONO, fontSize: 22, marginTop: 30, opacity: 0.75}}>{c.foot}</div>
           </div>
         );
@@ -509,9 +518,9 @@ const Langs: React.FC<P> = ({d}) => (
       <div key={i} style={{position: 'absolute', left: 300 + i * 30, top: 1530 + i * 70, width: 900, height: 34, borderRadius: 17, background: '#C9A83A', opacity: 0.8, transform: `rotate(-14deg) translateX(${(1 - snap(ip(d - i * 0.06, [0, 0.5], [0, 1]))) * 900 - ((d * 30) % 60)}px)`}} />
     ))}
     <Header d={d} color={C.mint} mark={C.lime} />
-    <Label d={d - 0.05} text="On repeat" y={360} color={C.mint} />
-    <Display d={d - 0.1} lines={['Your most-played', 'languages.']} y={410} size={130} color={C.lime} />
-    {DATA.langs.slice(0, 4).map(([l, n], i) => {
+    <Label d={d - 0.05} text={T.langsLabel} y={360} color={C.mint} />
+    <Display d={d - 0.1} lines={T.langsTitle} y={410} size={130} color={C.lime} />
+    {DATA.langs.slice(0, 4).map(([l, , edits], i) => {
       const at = BEAT * (1.5 + i);
       const s = snap(ip(d - at, [0, 0.4], [0, 1]));
       return (
@@ -519,7 +528,7 @@ const Langs: React.FC<P> = ({d}) => (
           <span style={{fontFamily: MONO, fontWeight: 700, fontSize: 60, color: C.sun}}>{i + 1}</span>
           <div>
             <div style={{fontFamily: DISPLAY, fontWeight: 800, fontStretch: '85%', fontSize: 92, lineHeight: 1, color: C.cream, letterSpacing: '-0.02em'}}>{l}</div>
-            <div style={{fontFamily: MONO, fontSize: 26, color: C.mint, marginTop: 6}}>{`${n} edits`}</div>
+            <div style={{fontFamily: MONO, fontSize: 26, color: C.mint, marginTop: 6}}>{edits}</div>
           </div>
         </div>
       );
@@ -536,13 +545,13 @@ const Chats: React.FC<P> = ({d, t}) => {
     <AbsoluteFill style={{background: C.cream}}>
       <Shapes3D t={t + 2} d={d - 0.2} flip opacity={0.95} />
       <Header d={d} color={C.ink} />
-      <Label d={d - 0.05} text="On claude.ai" y={360} color={C.ink} />
+      <Label d={d - 0.05} text={T.chatsLabel} y={360} color={C.ink} />
       <Odometer d={d - 0.1} value={`${ch.total}`} y={410} size={330} color={C.violet} maxW={400} />
-      <Display d={d - BEAT} lines={['saved', 'chats.']} x={480} y={460} size={140} color={C.ink} />
+      <Display d={d - BEAT} lines={ch.post} x={480} y={460} size={140} color={C.ink} />
       {ch.months.length ? <Bars d={d} items={ch.months} base={1300} hMax={360} delay={BEAT * 1.5} step={0.05} hiColor={C.orange} color={C.ink} labelColor={C.ink} fmt={(v) => `${v}`} small /> : null}
       {peak ? (
         <Star d={d - bt(1)} x={peakX > 540 ? 300 : 780} y={830} r={95} color={C.orange} n={14} inner={0.7}>
-          <div style={{fontFamily: MONO, fontWeight: 700, fontSize: 26, color: C.cream, textAlign: 'center', lineHeight: 1.1}}>PEAK<br />{peak[0].slice(0, 3).toUpperCase()}</div>
+          <div style={{fontFamily: MONO, fontWeight: 700, fontSize: 26, color: C.cream, textAlign: 'center', lineHeight: 1.1}}>{T.peak}<br />{peak[0]}</div>
         </Star>
       ) : null}
       <Body d={d - bt(1, 1)} lines={[ch.note]} y={1390} size={38} color={C.ink} weight={500} />
@@ -561,7 +570,7 @@ const Type: React.FC<P> = ({d}) => {
     <AbsoluteFill style={{background: C.night}}>
       <Glow d={d} colors={['#FFC53D', '#E2653A88']} />
       <Header d={d} color={C.cream} />
-      <Label d={d - 0.05} text="Your builder type" y={360} color={C.sun} />
+      <Label d={d - 0.05} text={T.typeLabel} y={360} color={C.sun} />
       {letters.map((ch, i) => {
         if (!ch) return null;
         const k = 1 - lock + burst * 0.6;
@@ -589,17 +598,17 @@ const Summary: React.FC<P> = ({d, t}) => {
       <Label d={d - 0.05} text={`Claude Wrapped ${DATA.year}`} y={290} color={C.ink} size={26} />
       <Display d={d - 0.1} lines={DATA.summaryTitle} y={345} size={118} color={C.ink} maxW={680} />
       <div style={{position: 'absolute', left: 64, right: 64, top: 600, height: 196, borderRadius: 30, background: C.ink, padding: '24px 32px', boxSizing: 'border-box', ...fade(1)}}>
-        <div style={{fontFamily: MONO, fontWeight: 700, fontSize: 22, letterSpacing: '0.14em', color: C.cream}}>MY BUILDER TYPE</div>
+        <div style={{fontFamily: MONO, fontWeight: 700, fontSize: 22, letterSpacing: '0.14em', color: C.cream}}>{T.sumType}</div>
         <div style={{fontFamily: DISPLAY, fontWeight: 800, fontStretch: '80%', fontSize: fitSize(DATA.typeName, 880, 84, 80), color: C.cream, lineHeight: 1.05, marginTop: 6, whiteSpace: 'nowrap'}}>{DATA.typeName}</div>
         <div style={{fontFamily: MONO, fontSize: 22, color: C.claude, marginTop: 6}}>{DATA.summarySub}</div>
       </div>
       <div style={{position: 'absolute', left: 64, top: 820, width: 440, ...fade(2)}}>
-        {colHead('TOP MODELS')}
+        {colHead(T.sumModels)}
         {DATA.models.slice(0, 3).map((m, i) => <div key={m[0]} style={{fontFamily: DISPLAY, fontWeight: 700, fontSize: 42, color: C.ink, marginTop: 4}}>{`${i + 1}  ${m[0]}`}</div>)}
       </div>
       {DATA.langs.length ? (
         <div style={{position: 'absolute', left: 560, top: 820, width: 440, ...fade(3)}}>
-          {colHead('TOP LANGUAGES')}
+          {colHead(T.sumLangs)}
           {DATA.langs.slice(0, 3).map(([l], i) => <div key={l} style={{fontFamily: DISPLAY, fontWeight: 700, fontSize: 42, color: C.ink, marginTop: 4}}>{`${i + 1}  ${l}`}</div>)}
         </div>
       ) : null}
@@ -613,7 +622,7 @@ const Summary: React.FC<P> = ({d, t}) => {
         );
       })}
       <div style={{position: 'absolute', left: 64, right: 64, top: 1478, borderTop: '2px solid rgba(22,20,18,.3)', paddingTop: 14, display: 'flex', justifyContent: 'space-between', fontFamily: MONO, fontWeight: 700, fontSize: 20, letterSpacing: '0.12em', color: C.ink, ...fade(10)}}>
-        <span style={{display: 'flex', alignItems: 'center', gap: 10}}><svg width={26} height={26} viewBox="0 0 24 24"><path d={CLAUDE_PATH} fill={C.ink} /></svg>MADE WITH CLAUDE</span>
+        <span style={{display: 'flex', alignItems: 'center', gap: 10}}><svg width={26} height={26} viewBox="0 0 24 24"><path d={CLAUDE_PATH} fill={C.ink} /></svg>{T.madeWith}</span>
         <span>#CLAUDEWRAPPED</span>
       </div>
     </AbsoluteFill>
@@ -684,7 +693,7 @@ export const Reel: React.FC = () => {
     content = <Transition kind={cur.kind as Kind} k={d / TL} from={cur.from} a={<Prev d={t - prev.at} t={t} />} b={content} />;
   }
   return (
-    <AbsoluteFill style={{background: C.ink, overflow: 'hidden'}}>
+    <AbsoluteFill lang={DATA.lang} style={{background: C.ink, overflow: 'hidden'}}>
       {content}
       <Grain t={t} />
     </AbsoluteFill>

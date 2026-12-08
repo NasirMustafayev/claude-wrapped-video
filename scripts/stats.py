@@ -44,14 +44,14 @@ def suggest_type(s):
     make = tools.get("Write", 0) + tools.get("Edit", 0) + tools.get("MultiEdit", 0)
     peak = int(s["busiest_hour"][:2])
     if bash / total >= 0.4:
-        return "The Terminal Tinkerer", "You'd rather run it than read about it."
+        return "terminal", "The Terminal Tinkerer", "You'd rather run it than read about it."
     if peak >= 21 or peak <= 3:
-        return "The Night Builder", "Your best ideas show up after dark."
+        return "night", "The Night Builder", "Your best ideas show up after dark."
     if read >= 2 * max(1, make):
-        return "The Deep Reader", "You read the whole map before you move."
+        return "reader", "The Deep Reader", "You read the whole map before you move."
     if make >= read:
-        return "The Rapid Shipper", "Write it, ship it, fix it later."
-    return "The Steady Builder", "A little every day adds up."
+        return "shipper", "The Rapid Shipper", "Write it, ship it, fix it later."
+    return "steady", "The Steady Builder", "A little every day adds up."
 
 
 def main():
@@ -159,7 +159,7 @@ def main():
         "top_tools": [[k, v] for k, v in tools.most_common(8)],
         "languages_by_edits": [[k, v] for k, v in langs.most_common(5)],
     }
-    s["suggested_type"], s["suggested_type_line"] = suggest_type(s)
+    s["suggested_type_id"], s["suggested_type"], s["suggested_type_line"] = suggest_type(s)
     text = json.dumps(s, indent=1, ensure_ascii=False)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as fh:

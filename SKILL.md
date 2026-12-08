@@ -1,6 +1,7 @@
 ---
 name: claude-wrapped-video
-description: Make a "Claude Wrapped" year-in-review video (1080x1920, 30 fps, ~60 s, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
+argument-hint: "[en|ru|tr|az|zh|es]"
+description: Make a "Claude Wrapped" year-in-review video in English, Russian, Turkish, Azerbaijani, Chinese or Spanish (1080x1920, 30 fps, ~60 s, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Called with a language after it (e.g. "/claude-wrapped-video az") it makes the video in that language. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
 ---
 
 # Claude Wrapped video
@@ -9,6 +10,20 @@ Reads the local Claude Code logs, shows the user the totals, then renders a vert
 motion-graphics video in 15 slides (intro, first day, activity heatmap, hours, loudest month, golden
 hour clock, top-model countdown and reveal on the music's drop, biggest day, receipts, languages,
 claude.ai chats, builder type, summary card) and a PNG share card.
+
+## Language
+
+The word after the skill name picks the video's language: `en` (default), `ru`, `tr`, `az`, `zh`
+or `es`. Language names work too (`russian`, `русский`, `türkçe`, `azərbaycan`, `中文`, `español`).
+Examples: `/claude-wrapped-video ru`, `/claude-wrapped-video Spanish`. With no word, use English,
+unless the user writes to you in one of these languages: then use theirs. Put it in config.json as
+`"lang"`, and talk to the user in that language too. Another language: say it isn't supported yet
+and offer English (new languages are added in `scripts/locales.py`).
+
+All on-screen words, month and weekday names, dates, number formats (94,9 / 18.807) and plurals
+come from `scripts/locales.py`. A builder type or chat note the user gives must be written in the
+video's language. Russian and Azerbaijani use the Roboto Flex font (Bricolage has no Cyrillic or
+"ə"); Chinese characters use Noto Sans SC.
 
 `<skill>` is this skill's folder. `<py>` is `~/.claude-wrapped-video/venv/bin/python` after setup.
 `<project>` is a new folder for this video, e.g. `./claude-wrapped-<year>` in the current directory.
@@ -49,8 +64,10 @@ languages, suggested builder type. Explain in one line how hours are counted (lo
 timeline, gaps over 5 minutes are idle, local time).
 
 In the same message ask, as short questions:
-1. Name to show (optional, first name or handle) and city (optional).
-2. Builder type: the suggested one, or their own name and one-line description.
+1. Name to show (optional, first name or handle) and city (optional). In Russian, Turkish and
+   Azerbaijani the name is not inflected, so a plain first name works best.
+2. Builder type: the suggested one (shown in the video's language), or their own name and
+   one-line description in that language.
 3. claude.ai saved chats: Claude Code logs don't include them. If they want that slide, they give
    the total and per-month counts (they can count them on claude.ai); otherwise it is left out.
 4. Music: an original generated techno track (default), or their own file they may post.
@@ -83,6 +100,8 @@ Renders the silent video (1-3 minutes) and `build/contact_sheet.jpg` plus one PN
 - no text overlaps another text, shape or chart; nothing runs off the sides;
 - text stays between the red lines (top 250 px and bottom 400 px are covered by Stories UI);
 - every number matches `stats.json`;
+- in a non-English video, no English is left except Claude, model and programming-language names,
+  "Claude Wrapped" and #CLAUDEWRAPPED, and no letter falls back to a different-looking font;
 - no personal data slipped in.
 Fix layout problems in `<skill>/template/src/Reel.tsx` (build.py copies it into the render folder
 on every run), then preview again.
