@@ -9,7 +9,7 @@
 
     python audio.py demo <out.mp4> [--atonal]              every transition sound in a row, to compare by ear
 
-events.json (written by build.py): {"bpm", "first_beat", "music_start", "prepend_bars", "loop": [a, b], "tonal",
+events.json (written by build.py): {"bpm", "first_beat", "music_start", "prepend_bars", "loop": [a, b], "tonal", "sfx",
     "transitions": [[t, kind]...], "pop": [[t, pan]...], "tick": [t...], "hit": [t...]}
 """
 import json, subprocess, sys
@@ -426,6 +426,60 @@ def _sound(name, beat, tonal):
     }[name]()
 
 
+# ---------------------------------------------------------------- the user's own sound files
+# Roles a sound file can play. Files are sorted by name, or given per role in config.json "sfx".
+ROLE_WORDS = [  # checked in this order
+    ("pop", ("pop", "blip", "bubble")),
+    ("tick", ("tick", "click", "switch", "tock", "knock")),
+    ("big", ("big", "boom", "sub drop", "subdrop", "slam")),
+    ("swell", ("swell", "riser", "rise", "build", "reverse", "uplifter")),
+    ("glitch", ("glitch", "zap", "stutter", "scratch", "laser")),
+    ("shimmer", ("shimmer", "chime", "bell", "sparkle", "twinkle")),
+    ("impact", ("impact", "hit", "thud", "punch", "kick")),
+    ("whoosh", ("whoosh", "swish", "swoosh", "swipe", "woosh", "pass")),
+]
+ROLE_PEAK = {"whoosh": 0.42, "swell": 0.36, "impact": 0.45, "big": 0.72, "glitch": 0.34, "shimmer": 0.36,
+             "pop": 0.34, "tick": 0.38}
+FILE_RECIPES = {  # transition kind -> roles (each falls back to the built-in sound when missing)
+    "iris": ["whoosh", "impact"], "bars": ["glitch"], "star": ["shimmer"], "up": ["whoosh"],
+    "zoom": ["swell", "impact"], "diag": ["whoosh"], "left": ["whoosh"],
+}
+SYNTH_FOR_ROLE = {"whoosh": "swipe_lr", "swell": "riser1", "impact": "impact_light", "big": "impact_big",
+                  "glitch": "stutter", "shimmer": "shimmer"}
+
+
+def role_of(name):
+    n = name.lower()
+    for role, words in ROLE_WORDS:
+        if any(w in n for w in words):
+            return role
+    return None
+
+
+def load_sfx(spec):
+    """spec: a folder (files sorted into roles by name) or {"role": [files]}. Returns role -> [(audio, anchor)].
+    The anchor is the file's loudest moment, which lands on the cut."""
+    import os
+    files = {}
+    if isinstance(spec, str):
+        for f in sorted(os.listdir(spec)):
+            r = role_of(os.path.splitext(f)[0])
+            if r and not f.startswith("."):
+                files.setdefault(r, []).append(os.path.join(spec, f))
+    else:
+        files = {r: ([v] if isinstance(v, str) else list(v)) for r, v in (spec or {}).items()}
+    out = {}
+    for r, paths in files.items():
+        for path in paths:
+            y = decode(path)
+            m = np.abs(y).max(1)
+            w = int(0.02 * SR)
+            e = np.convolve(m, np.ones(w) / w, "same")
+            y = y * (ROLE_PEAK.get(r, 0.4) / (m.max() + 1e-9))
+            out.setdefault(r, []).append((fade_edges(y.copy(), 0.002, 0.02), int(e.argmax())))
+    return out
+
+
 def prepare_music(m, ev, n):
     """Line the track up: prepend bars of its intro when the drop comes too early, repeat a groove section
     when it is too short, then cut from music_start."""
@@ -479,20 +533,45 @@ def mix(video, music, events, out):
             t = np.arange(m_) / SR
             duck[i:i + m_] = np.minimum(duck[i:i + m_], 1 - depth * np.exp(-t / rel))
 
+    files = load_sfx(ev["sfx"]) if ev.get("sfx") else {}
+    used = {}
+
+    def pick(role):
+        """next file for a role (they take turns), or None"""
+        if role not in files:
+            return None
+        i = used.get(role, 0)
+        used[role] = i + 1
+        return files[role][i % len(files[role])]
+
     for at, kind in ev.get("transitions", []):
-        for name, rev in RECIPES.get(kind, []):
-            place(sound(name, beat, tonal), at, 1.0, rev)
+        if files:
+            for role in FILE_RECIPES.get(kind, []):
+                f = pick(role)
+                if f is not None:
+                    place(f, at, 1.0, 0.08)
+                elif role in SYNTH_FOR_ROLE and role not in ("impact",):
+                    place(sound(SYNTH_FOR_ROLE[role], beat, tonal), at, 1.0, 0.25)
+        else:
+            for name, rev in RECIPES.get(kind, []):
+                place(sound(name, beat, tonal), at, 1.0, rev)
         dip(at, 0.3)
     for at in ev.get("hit", []):
-        place(sound("riser1", beat, tonal), at, 1.0, 0.3)
-        place(sound("impact_big", beat, tonal), at, 1.0, 0.25)
-        place(sound("subdrop", beat, tonal), at, 0.8, 0.05)
+        sw, bg = pick("swell"), pick("big")
+        place(sw if sw is not None else sound("riser1", beat, tonal), at, 1.0, 0.2)
+        place(bg if bg is not None else sound("impact_big", beat, tonal), at, 1.0, 0.15)
+        if bg is None:
+            place(sound("subdrop", beat, tonal), at, 0.8, 0.05)
         dip(at, 0.45, 0.5)
     for k, at in enumerate(ev.get("tick", [])):
-        place(block(k, tonal), at, 1.0, 0.3)
+        f = pick("tick")
+        place(f if f is not None else block(k, tonal), at, 1.0, 0.3)
     for k, item in enumerate(ev.get("pop", [])):
         at, pan = item if isinstance(item, list) else (item, 0.0)
-        place(blip(k, tonal, pan), at, 1.0, 0.35)
+        f = pick("pop")
+        if f is not None:
+            f = (f[0] * np.array([1 - max(0, pan), 1 + min(0, pan)]), f[1])
+        place(f if f is not None else blip(k, tonal, pan), at, 1.0, 0.35)
     wet = convolve(send, reverb_ir())
     y = m * duck[:, None] + (dry + wet * 0.5) * ev.get("sfx_gain", 0.9)
     y = np.tanh(y * 1.1) / np.tanh(1.1)

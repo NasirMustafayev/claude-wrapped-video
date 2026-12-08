@@ -18,6 +18,9 @@
   "music": "generate",           "generate" (original techno track) or a path to a track you may post
   "music_drop": null,            seconds where the track's drop hits; null = detect it
   "pace": "relaxed",             "relaxed" (about 80 s, time to read every slide) or "fast" (60 s)
+  "sfx": null,                   optional: a folder of your own sound effects (sorted into roles by file name:
+                                 whoosh/swish, swell/riser, impact/hit, big/boom, glitch/zap, shimmer/chime,
+                                 pop, tick/click) or {"whoosh": [files], "swell": [...], ...}; built-in sounds fill gaps
   "use_3d": false,               true after blender_3d.py rendered public/spark and public/shapes
   "hide": []                     slide ids to leave out: "months", "langs", "chats", "bigday", "receipts"
 }
@@ -299,6 +302,12 @@ def build_data(project):
     # sound effects on the picture's events
     t = {x["id"]: x["at"] for x in timeline}
     ev = {k: mp[k] for k in ("bpm", "first_beat", "music_start", "prepend_bars", "loop", "tonal")}
+    sfx = cfg.get("sfx")
+    if isinstance(sfx, str):
+        sfx = os.path.abspath(os.path.expanduser(sfx))
+        if not os.path.isdir(sfx):
+            sys.exit(f"Sound folder not found: {sfx}")
+    ev["sfx"] = sfx
     ev.update({"transitions": [[x["at"], x["kind"]] for x in timeline[1:] if x["kind"] != "cut"],
                "hit": [t["model"]], "tick": [round(t["guess"] + beat * k, 3) for k in (1, 2, 3)],
                "pop": [[round(t["intro"] + bar, 3), 0.0]]})

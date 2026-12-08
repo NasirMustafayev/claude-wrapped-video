@@ -70,7 +70,9 @@ In the same message ask, as short questions:
    one-line description in that language.
 3. claude.ai saved chats: Claude Code logs don't include them. If they want that slide, they give
    the total and per-month counts (they can count them on claude.ai); otherwise it is left out.
-4. Music: an original generated techno track (default), or their own file they may post.
+4. Music and sound effects: the original generated track and built-in sounds (default, post
+   anywhere), or their own files. For Instagram/Facebook-only videos, offer Meta's free Sound
+   Collection (see "Meta Sound Collection" below).
 5. 3D elements (needs Blender 4.2+): clay 3D Claude symbol and floating shapes, or the flat version.
 6. Anything to leave out (months, languages, biggest day, receipts).
 7. Pace: "relaxed" (default, about 80 s, 2-5 s to read each slide) or "fast" (60 s, fits one
@@ -121,6 +123,29 @@ row. The result goes to
 `<project>/out/claude-wrapped.mp4` and `<project>/out/claude-wrapped-card.png`. Send both. Tell the
 user where the music came from and where they may post it (the generated track: anywhere; Meta
 Sound Collection: Instagram/Facebook only).
+
+## Meta Sound Collection (Instagram and Facebook only)
+
+Meta's free library (facebook.com/sound/collection, needs a Facebook login) has real techno tracks
+and studio transition sounds. Its license allows them only in videos posted on Meta's apps, so offer
+it only for Instagram/Facebook, say so plainly, and keep the files in the user's project. Never put
+them in this skill, a repo or a shared folder. If you have a browser where the user is signed in, you
+may download from it with their OK; otherwise send them the link and what to search for, and use the
+files they give you.
+
+- **Music**: search "techno", "electronic", "tech house"; prefer "(Instrumental)" versions at least
+  20 s longer than the video. Run `audio.py analyze` on each and pick one whose big drop (in `drops`,
+  +8 dB or more) comes after a quieter breakdown: build.py puts the breakdown under the first half
+  and the drop on the top-model reveal.
+- **Effects**: search "doppler whoosh", "swell", "stinger", "impact", "glitch", "shimmer", "pop",
+  "switch". Put them in config.json as `"sfx"`: a folder (files are sorted into roles by name) or
+  `{"whoosh": [...], "swell": [...], "impact": [...], "big": [...], "glitch": [...], "shimmer": [...],
+  "pop": [...], "tick": [...]}`. The loudest moment of each file lands on the cut; files in a role
+  take turns; built-in sounds fill missing roles. Swells are used in order: the zoom transitions
+  first, the top-model drop last, so list the biggest swell last.
+
+Chrome may allow only one automatic download per page: open each download link in the tab one
+after another instead of clicking several at once.
 
 ## Changing the look
 
