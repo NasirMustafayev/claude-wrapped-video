@@ -1,0 +1,13 @@
+{
+  "name": "claude-wrapped-video-render",
+  "private": true,
+  "description": "Remotion project used by the claude-wrapped-video skill",
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@remotion/cli": "4.0.370",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.370"
+  }
+}

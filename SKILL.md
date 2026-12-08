@@ -1,0 +1,104 @@
+---
+name: claude-wrapped-video
+description: Make a "Claude Wrapped" year-in-review video (1080x1920, 30 fps, ~60 s, beat-synced, plus a share card) from the user's own Claude Code logs - hours, active days, streak, busiest hour, top model, tool calls, languages, builder type - for Instagram/TikTok Stories and Reels. Use whenever the user asks for their Claude Wrapped, Claude year in review, Claude stats video, "my year with Claude", or a Spotify-Wrapped-style recap of how they used Claude or Claude Code.
+---
+
+# Claude Wrapped video
+
+Reads the local Claude Code logs, shows the user the totals, then renders a vertical, beat-synced
+motion-graphics video in 15 slides (intro, first day, activity heatmap, hours, loudest month, golden
+hour clock, top-model countdown and reveal on the music's drop, biggest day, receipts, languages,
+claude.ai chats, builder type, summary card) and a PNG share card.
+
+`<skill>` is this skill's folder. `<py>` is `~/.claude-wrapped-video/venv/bin/python` after setup.
+`<project>` is a new folder for this video, e.g. `./claude-wrapped-<year>` in the current directory.
+
+## Rules (keep all of them)
+
+- **Never invent a number.** Every number on screen comes from `stats.json` or from a count the
+  user typed (claude.ai chats). If a stat is missing, leave its slide out (`hide`), don't estimate.
+- **Totals only.** No prompts, chat text, project or repo names, file paths, keys, company or
+  customer data. `stats.py` never reads message text; keep it that way if you change it.
+- **No sensitive topics**: nothing about health, money, job applications, dating or politics, even
+  if the user's work involved them.
+- If the logs start late in the year, the video says "since <date>" (it does by default).
+- Music: only a track the user may post. Default is the original track `audio.py make` generates
+  (theirs to use anywhere). Meta Sound Collection tracks are fine for Instagram/Facebook only, not
+  TikTok. Never download a song from the internet for them.
+- No Spotify logo, fonts or assets. The Claude symbol is Anthropic's trademark: keep it unaltered,
+  and don't present the video as made or endorsed by Anthropic.
+
+## 1. Setup (first run)
+
+    sh <skill>/scripts/setup.sh --check
+
+If tools are missing, tell the user what to install (the script prints the commands) and wait. If
+only the environment is missing, say in one line that it creates `~/.claude-wrapped-video` (a Python
+venv with numpy and a Remotion project, about 300 MB, nothing system-wide) and run
+`sh <skill>/scripts/setup.sh`. Remotion is free for individuals and small teams; companies above
+its size limit need a Remotion company license (remotion.dev/license) - mention it once.
+
+## 2. Stats - show them before anything else
+
+    mkdir -p <project>
+    <py> <skill>/scripts/stats.py --year <year> --out <project>/stats.json
+
+Show the numbers as a short table: first day, active hours, active days, longest streak (dates),
+sessions, busiest hour and weekday, biggest day, hours by month, model shares, tool calls, top
+languages, suggested builder type. Explain in one line how hours are counted (log events on one
+timeline, gaps over 5 minutes are idle, local time).
+
+In the same message ask, as short questions:
+1. Name to show (optional, first name or handle) and city (optional).
+2. Builder type: the suggested one, or their own name and one-line description.
+3. claude.ai saved chats: Claude Code logs don't include them. If they want that slide, they give
+   the total and per-month counts (they can count them on claude.ai); otherwise it is left out.
+4. Music: an original generated techno track (default), or their own file they may post.
+5. 3D elements (needs Blender 4.2+): clay 3D Claude symbol and floating shapes, or the flat version.
+6. Anything to leave out (months, languages, biggest day, receipts).
+
+## 3. Config and plan
+
+Write `<project>/config.json` (format at the top of `scripts/build.py`), then:
+
+    <py> <skill>/scripts/build.py data <project>
+
+It prints the length, BPM, slide times and how the music lines up (the track's drop lands on the
+top-model reveal). Show the user that storyboard in a few lines and wait for an OK.
+
+With 3D on, render the loops (about 2-6 minutes each; check one `--still 30` first):
+
+    blender -b --factory-startup --python <skill>/scripts/blender_3d.py -- --mode spark --out <project>/public/spark
+    blender -b --factory-startup --python <skill>/scripts/blender_3d.py -- --mode shapes --out <project>/public/shapes
+
+On macOS Blender may be at `/Applications/Blender.app/Contents/MacOS/Blender`. Run `build.py data`
+again afterwards so `has3d` turns on.
+
+## 4. Preview - check every slide
+
+    <py> <skill>/scripts/build.py preview <project>
+
+Renders the silent video (1-3 minutes) and `build/contact_sheet.jpg` plus one PNG per slide in
+`build/stills/`. Look at the sheet and at any slide that looks off at full size. Check:
+- no text overlaps another text, shape or chart; nothing runs off the sides;
+- text stays between the red lines (top 250 px and bottom 400 px are covered by Stories UI);
+- every number matches `stats.json`;
+- no personal data slipped in.
+Fix layout problems in `<skill>/template/src/Reel.tsx` (build.py copies it into the render folder
+on every run), then preview again.
+
+## 5. Final
+
+    <py> <skill>/scripts/build.py final <project>
+
+Mixes the music plus whooshes, pops, ticks and the drop hit, and writes
+`<project>/out/claude-wrapped.mp4` and `<project>/out/claude-wrapped-card.png`. Send both. Tell the
+user where the music came from and where they may post it (the generated track: anywhere; Meta
+Sound Collection: Instagram/Facebook only).
+
+## Changing the look
+
+All slides, colors and transitions live in `template/src/Reel.tsx` (palette `C`, slide components,
+`Transition`). Slide order, length in bars and transitions are in `SLIDES` in `scripts/build.py`;
+the top-model slide must stay right after `guess` (its countdown leads into the drop). Words on
+screen come from `build_data()` in `build.py`.

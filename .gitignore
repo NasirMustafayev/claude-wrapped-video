@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+# per-user output: never commit your own stats or videos
+claude-wrapped-*/
+stats.json
+config.json
