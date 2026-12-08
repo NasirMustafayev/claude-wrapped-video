@@ -112,8 +112,8 @@ const Label: React.FC<{d: number; text: string; x?: number; y: number; color: st
   );
 };
 
-const Body: React.FC<{d: number; lines: string[]; x?: number; y: number; size?: number; color: string; weight?: number; align?: 'left' | 'center'}> = ({d, lines, x = 64, y, size = 46, color, weight = 600, align = 'left'}) => (
-  <div style={{position: 'absolute', left: align === 'center' ? 0 : x, right: align === 'center' ? 0 : 64, top: y, textAlign: align, fontFamily: DISPLAY, fontWeight: weight, fontStretch: '100%', fontSize: size, lineHeight: 1.18, letterSpacing: '-0.01em', color}}>
+const Body: React.FC<{d: number; lines: string[]; x?: number; y: number; size?: number; color: string; weight?: number; align?: 'left' | 'center'; right?: number}> = ({d, lines, x = 64, y, size = 46, color, weight = 600, align = 'left', right = 64}) => (
+  <div style={{position: 'absolute', left: align === 'center' ? 0 : x, right: align === 'center' ? 0 : right, top: y, textAlign: align, fontFamily: DISPLAY, fontWeight: weight, fontStretch: '100%', fontSize: size, lineHeight: 1.18, letterSpacing: '-0.01em', color}}>
     {lines.map((l, i) => {
       const p = EASE.out(ip(d - i * 0.12, [0, 0.4], [0, 1]));
       return <div key={i} style={{opacity: p, transform: `translateY(${(1 - p) * 30}px)`}}>{l}</div>;
@@ -278,13 +278,13 @@ type P = {d: number; t: number};
 
 const Intro: React.FC<P> = ({d, t}) => (
   <AbsoluteFill style={{background: C.cream}}>
-    <Circle d={d - 0.1} x={930} y={430} r={250} color={C.violet} beat />
+    <Circle d={d - 0.1} x={1010} y={430} r={250} color={C.violet} beat />
     <Flower d={d - bt(0, 2)} x={110} y={1800} r={230} color={C.orange} lobes={5} />
     <Label d={d - bt(0, 1)} text={T.introLabel} y={340} color={C.ink} />
     <Display d={d - bt(0, 1.5)} lines={T.introTitle} y={395} size={205} color={C.ink} stagger={0.16} maxW={760} />
-    <RingText d={d - bt(1, 2)} x={620} y={1260} r={240} text={DATA.ringText} color={C.orange} />
-    <Spark3D t={t} d={d - bt(1)} x={620} y={1260} size={520} speed={0.7} />
-    <Body d={d - bt(2)} lines={T.introBody} y={1560} size={40} color={C.ink} />
+    <RingText d={d - bt(1, 2)} x={700} y={1120} r={240} text={DATA.ringText} color={C.orange} />
+    <Spark3D t={t} d={d - bt(1)} x={700} y={1120} size={520} speed={0.7} />
+    <Body d={d - bt(2)} lines={T.introBody} y={1415} size={40} color={C.ink} />
   </AbsoluteFill>
 );
 
@@ -294,7 +294,7 @@ const Since: React.FC<P> = ({d}) => (
     <Header d={d} color={C.cream} mark={C.sun} />
     <Label d={d - 0.1} text={T.sinceLabel} y={360} color={C.cream} />
     <Display d={d - 0.2} lines={T.sinceTitle} y={420} size={130} color={C.cream} />
-    <Display d={d - BEAT * 1.5} lines={[DATA.sinceLabel]} y={880} size={320} color={C.ink} align="center" />
+    <Display d={d - BEAT * 1.5} lines={[DATA.sinceLabel]} y={880} size={320} color={C.ink} align="center" maxW={800} />
     <Body d={d - BEAT * 2.5} lines={[DATA.sinceLine]} y={1300} size={42} color={C.ink} align="center" />
   </AbsoluteFill>
 );
@@ -451,11 +451,11 @@ const Model: React.FC<P> = ({d, t}) => {
     <AbsoluteFill style={{background: C.sun}}>
       <Star d={d} x={850} y={600} r={330} color="#FFE19A" n={9} inner={0.5} spin={12} />
       <Circle d={d - BEAT} x={90} y={1650} r={170} color={C.violet} />
-      <Spark3D t={t} d={d - BEAT * 0.5} x={850} y={860} size={390} speed={1.4} />
+      <Spark3D t={t} d={d - BEAT * 0.5} x={930} y={860} size={340} speed={1.4} />
       <Header d={d} color={C.ink} mark={C.ink} />
       <Label d={d - 0.05} text={T.modelLabel} y={360} color={C.ink} />
       <Display d={d - 0.1} lines={[DATA.models[0][0]]} y={420} size={330} color={C.ink} stagger={0} />
-      <Body d={d - BEAT * 2} lines={DATA.modelLines} y={760} size={54} color={C.ink} weight={700} />
+      <Body d={d - BEAT * 2} lines={DATA.modelLines} y={760} size={54} color={C.ink} weight={700} right={300} />
       {rest.length ? <Label d={d - bt(1)} text={T.lineup} y={990} color={C.ink} size={28} /> : null}
       {rest.map(([name, v, lab], i) => {
         const at = bt(1, 1) + i * BEAT;
