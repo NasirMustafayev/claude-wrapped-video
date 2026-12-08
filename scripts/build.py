@@ -4,6 +4,9 @@
     python build.py data    <project>    timeline, words and numbers -> data.ts; makes music if asked
     python build.py preview <project>    silent render + contact sheet of every slide (check this first)
     python build.py final   <project>    music + sound effects mixed in, share card, files in <project>/out
+    python build.py pick    <project> <track> [<track> ...]
+                                         rank music candidates for this video: drop strength, lift at the
+                                         top-model reveal, silent gaps inside the part used, looping
 
 <project> is a folder holding stats.json (from stats.py) and config.json:
 
@@ -21,7 +24,8 @@
   "sfx": null,                   optional: a folder of your own sound effects (sorted into roles by file name:
                                  whoosh/swish, swell/riser, impact/hit, big/boom, glitch/zap, shimmer/chime,
                                  pop, tick/click) or {"whoosh": [files], "swell": [...], ...}; built-in sounds fill gaps
-  "use_3d": false,               true after blender_3d.py rendered public/spark and public/shapes
+  "use_3d": true,                clay 3D Claude symbol and shapes (pre-rendered loops ship with the skill;
+                                 to re-render them, run blender_3d.py into <project>/public/spark and /shapes)
   "hide": []                     slide ids to leave out: "months", "langs", "chats", "bigday", "receipts"
 }
 
@@ -165,17 +169,11 @@ def music_plan(project, cfg, model_bar, total_bars):
         note += "; an 8-bar groove section repeats so the track lasts to the end"
     return {"file": track, "bpm": round(bpm, 2), "music_start": round(start, 3), "prepend_bars": prepend,
             "loop": loop, "first_beat": a["first_beat"], "note": note, "tonal": False,
-            "detected": {k: a[k] for k in ("bpm", "first_beat", "drop_time", "duration")}}
+            "detected": {k: a[k] for k in ("bpm", "first_beat", "drop_time", "duration", "drops")}}
 
 
-def build_data(project):
-    s, cfg = load(project)
-    T = Text(lang_code(cfg.get("lang")))
-    lang = T.lang
-    os.makedirs(os.path.join(project, "build"), exist_ok=True)
-    os.makedirs(os.path.join(project, "public"), exist_ok=True)
-    os.makedirs(os.path.join(project, "out"), exist_ok=True)
-    year = int(s["year"])
+def plan_slides(s, cfg):
+    """Slides left after hiding, with bars for the chosen pace; the bar where the top model lands; total bars."""
     hide = set(cfg.get("hide") or [])
     if len(s["hours_by_month"]) < 2:
         hide.add("months")
@@ -186,9 +184,78 @@ def build_data(project):
     pace = 1 if (cfg.get("pace") or "relaxed") == "fast" else 0
     slides = [(sid, bars[pace], kind, origin) for sid, bars, kind, origin in SLIDES
               if sid not in hide or sid in ("intro", "since", "hours", "guess", "model", "summary")]
-
     model_bar = sum(b for sid, b, _, _ in slides[: [x[0] for x in slides].index("model")])
-    total_bars = sum(b for _, b, _, _ in slides)
+    return hide, slides, model_bar, sum(b for _, b, _, _ in slides)
+
+
+def pick_music(project, tracks):
+    """Try each track as this video's music: where its drop lands, whether it loops, and any silent gap inside
+    the part the video uses. Best first."""
+    import numpy as np
+    import audio
+    s, cfg = load(project)
+    _, slides, model_bar, total_bars = plan_slides(s, cfg)
+    res = []
+    for tr in tracks:
+        try:
+            mp = music_plan(project, dict(cfg, music=tr, music_drop=None, bpm=None), model_bar, total_bars)
+        except Exception as e:  # noqa: BLE001
+            res.append({"track": os.path.basename(tr), "error": str(e)[:200]}); continue
+        bar = 240 / mp["bpm"]
+        n = int((total_bars * bar + 0.05) * audio.SR)
+        m = audio.prepare_music(audio.decode(mp["file"], mono=True), mp, n)
+        w = int(0.1 * audio.SR)
+        db = 20 * np.log10(np.sqrt(np.mean(m[: len(m) // w * w].reshape(-1, w) ** 2, axis=1)) + 1e-9)
+        quiet = db < np.percentile(db, 90) - 30
+        gaps, i = [], 0
+        while i < len(quiet):
+            if quiet[i]:
+                j = i
+                while j < len(quiet) and quiet[j]:
+                    j += 1
+                pre_drop = model_bar * bar - 2 * bar <= i * 0.1 <= model_bar * bar + 0.2  # the pause before the drop is fine
+                if j - i >= 3 and i * 0.1 < len(m) / audio.SR - 1.5 and not pre_drop:
+                    gaps.append([round(i * 0.1, 1), round((j - i) * 0.1, 1)])
+                i = j
+            else:
+                i += 1
+        a = mp.get("detected", {})
+        rise = max([d[1] for d in a.get("drops", [])] or [0])
+        model_at = model_bar * bar
+        before = float(np.mean(db[: int(model_at * 10)])); after = float(np.mean(db[int(model_at * 10):]))
+        score = (min(rise, 14) + min(max(after - before, 0), 8) - sum(12 if g[1] >= 0.8 else 4 for g in gaps)
+                 - (3 if mp["loop"] else 0) - min(mp["prepend_bars"], 10))
+        res.append({"track": os.path.basename(tr), "path": os.path.abspath(tr), "bpm": mp["bpm"], "length": a.get("duration"),
+                    "drop_db": rise, "lift_at_reveal_db": round(after - before, 1), "silent_gaps_in_video": gaps,
+                    "loops": bool(mp["loop"]), "intro_bars_repeated": mp["prepend_bars"], "score": round(score, 1)})
+    res.sort(key=lambda r: -r.get("score", -999))
+    print(json.dumps(res, indent=1, ensure_ascii=False))
+    return res
+
+
+def setup_3d(project):
+    """Use the project's own Blender renders (PNG) when both exist, else the WebP loops bundled with the skill."""
+    pub = os.path.join(project, "public")
+    if all(os.path.isfile(os.path.join(pub, m, "f_0120.png")) for m in ("spark", "shapes")):
+        return "png"
+    for mode in ("spark", "shapes"):
+        dst = os.path.join(pub, mode)
+        if not os.path.isfile(os.path.join(dst, "f_0120.webp")):
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(os.path.join(HERE, "..", "assets", "3d", mode), dst)
+    return "webp"
+
+
+def build_data(project):
+    s, cfg = load(project)
+    T = Text(lang_code(cfg.get("lang")))
+    lang = T.lang
+    os.makedirs(os.path.join(project, "build"), exist_ok=True)
+    os.makedirs(os.path.join(project, "public"), exist_ok=True)
+    os.makedirs(os.path.join(project, "out"), exist_ok=True)
+    ext3d = setup_3d(project) if cfg.get("use_3d", True) else None
+    year = int(s["year"])
+    hide, slides, model_bar, total_bars = plan_slides(s, cfg)
     mp = music_plan(project, cfg, model_bar, total_bars)
     beat = 60 / mp["bpm"]
     bar = 4 * beat
@@ -276,7 +343,7 @@ def build_data(project):
     }
     data = {
         "lang": lang, "font": T.L["font"], "dec": T.L["dec"], "t": t,
-        "year": year, "name": name, "has3d": bool(cfg.get("use_3d")) and os.path.isdir(os.path.join(project, "public", "spark")),
+        "year": year, "name": name, "has3d": bool(ext3d), "ext3d": ext3d or "png",
         "ringText": ring[:60], "sinceLabel": since, "sinceLine": T.f("since_line"),
         "activeDates": s["active_dates"], "heatMonths": heat, "days": T.num(s["active_days"]),
         "streakFrom": s["streak_from"], "streakTo": s["streak_to"], "streakLines": streak_lines,
@@ -386,6 +453,8 @@ def final(project):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "pick":
+        sys.exit(0 if pick_music(os.path.abspath(os.path.expanduser(sys.argv[2])), sys.argv[3:]) else 1)
     if len(sys.argv) != 3 or sys.argv[1] not in ("data", "preview", "final"):
         sys.exit(__doc__)
     proj = os.path.abspath(os.path.expanduser(sys.argv[2]))

@@ -210,7 +210,7 @@ const Spark3D: React.FC<{t: number; x: number; y: number; size: number; d?: numb
   const s = EASE.back(ip(d, [0, 0.55], [0, 1]));
   if (DATA.has3d) {
     const i = (Math.floor(t * FPS * speed) % 120) + 1;
-    return <Img src={staticFile(`spark/f_${String(i).padStart(4, '0')}.png`)} style={{position: 'absolute', left: x - size / 2, top: y - size / 2, width: size, height: size, transform: `scale(${s})`}} />;
+    return <Img src={staticFile(`spark/f_${String(i).padStart(4, '0')}.${DATA.ext3d}`)} style={{position: 'absolute', left: x - size / 2, top: y - size / 2, width: size, height: size, transform: `scale(${s})`}} />;
   }
   const a = 55 * Math.sin(t * speed * 1.3); // swing, never edge-on
   const layers = 10;
@@ -232,7 +232,7 @@ const Shapes3D: React.FC<{t: number; d: number; flip?: boolean; opacity?: number
   if (d < 0 || !DATA.has3d) return null;
   const i = (Math.floor(t * FPS) % 120) + 1;
   const s = ip(d, [0, 0.5], [0.6, 1], EASE.back);
-  return <Img src={staticFile(`shapes/f_${String(i).padStart(4, '0')}.png`)} style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, opacity: opacity * ip(d, [0, 0.2], [0, 1]), transform: `scale(${flip ? -s : s}, ${s})`}} />;
+  return <Img src={staticFile(`shapes/f_${String(i).padStart(4, '0')}.${DATA.ext3d}`)} style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, opacity: opacity * ip(d, [0, 0.2], [0, 1]), transform: `scale(${flip ? -s : s}, ${s})`}} />;
 };
 
 const Grain: React.FC<{t: number}> = ({t}) => (

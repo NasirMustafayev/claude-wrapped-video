@@ -40,9 +40,11 @@ Russian and Azerbaijani use Roboto Flex (Bricolage has no Cyrillic or "ə"); Chi
 - **No sensitive topics**: nothing about health, money, job applications, dating or politics, even if
   the user's work involved them.
 - If the logs start late in the year, the video says "since <date>" (it does by default).
-- **Music and sounds the user may post.** Default: the original track and sounds the skill
-  synthesizes (post anywhere). Their own files only if they have the rights. Meta Sound Collection:
-  Instagram/Facebook only, not TikTok. Never download a song from the internet for them.
+- **Music and sounds the user may post.** Default: a track and effects from Meta's free Sound
+  Collection, in a style the user picks. They are licensed for Meta's apps only (Instagram,
+  Facebook), not TikTok or YouTube: say so every time. For anywhere else, the skill synthesizes an
+  original track and sounds. Their own files only if they have the rights. Never download a song
+  from anywhere else.
 - No Spotify logo, fonts or assets. The Claude symbol is Anthropic's trademark: keep it unaltered,
   and don't present the video as made or endorsed by Anthropic.
 
@@ -74,15 +76,26 @@ In the same message, ask these short questions:
    description.
 3. **claude.ai chats**: Claude Code logs don't include them. For that slide they give the total and
    per-month counts (counted on claude.ai); otherwise it is left out.
-4. **Music and sound effects**: the original generated track and built-in sounds (default, post
-   anywhere), or their own files. For Instagram/Facebook-only videos, also offer Meta's Sound
-   Collection (see below).
-5. **3D** (needs Blender 4.2+): clay 3D Claude symbol and floating shapes, or the flat version.
+4. **Where they will post** and **music style**. Offer the styles from
+   `references/meta-sound-collection.md` (techno is the default) and say that Meta's tracks and
+   effects are for Instagram and Facebook only. For TikTok or YouTube, offer the original generated
+   track (post anywhere), or both versions. They can also bring a track they own.
+5. **3D**: clay 3D Claude symbol and floating shapes (default; pre-rendered loops ship with the
+   skill, no Blender needed), or the flat 2D version (`"use_3d": false`).
 6. **Anything to leave out** (months, languages, biggest day, receipts).
 7. **Pace**: "relaxed" (default, about 80 s, 2-5 s to read each slide) or "fast" (60 s, one
    Instagram Story; the relaxed cut becomes two Stories but plays whole as a Reel or TikTok).
 
-## 3. Config and storyboard
+## 3. Music, config and storyboard
+
+For Meta music, read `references/meta-sound-collection.md` and follow it: download 4-6 tracks in the
+chosen style and the effect pack into `<project>/meta/` (with the user's OK to use their browser and
+Facebook login, or from files they download), then rank the tracks for this video:
+
+    <py> <skill>/scripts/build.py pick <project> <project>/meta/music/*
+
+Use the top track unless it has silent gaps, and name the next two so the user can switch.
+
 
 Write `<project>/config.json` (all keys are documented at the top of `scripts/build.py`), then:
 
@@ -92,13 +105,14 @@ It prints the length, BPM, slide times and how the music lines up: the track's d
 top-model reveal. If the drop comes too early it repeats intro bars; if the track is too short it
 repeats an 8-bar groove. Show the user this storyboard in a few lines and wait for an OK.
 
-With 3D on, render the loops (2-6 minutes each; check one with `--still 30` first):
+The 3D loops come pre-rendered in `assets/3d` (WebP, copied into `<project>/public`). Only to change
+them (colors, shapes) re-render with Blender 4.2+, 2-6 minutes each (check one with `--still 30`):
 
     blender -b --factory-startup --python <skill>/scripts/blender_3d.py -- --mode spark --out <project>/public/spark
     blender -b --factory-startup --python <skill>/scripts/blender_3d.py -- --mode shapes --out <project>/public/shapes
 
-On macOS Blender may be at `/Applications/Blender.app/Contents/MacOS/Blender`. Run `build.py data`
-again afterwards so the 3D turns on.
+Your own PNG renders win over the bundled loops when both folders have them. On macOS Blender may be
+at `/Applications/Blender.app/Contents/MacOS/Blender`.
 
 ## 4. Preview: check every slide
 
@@ -123,31 +137,14 @@ every run), then preview again.
 Mixes the music with one designed sound per transition kind: risers that stop on the cut, sub
 impacts, stereo pass-by swipes, snare stutters, a bell arpeggio (in the generated track's key; left
 out for other tracks), card blips, countdown knocks and a big hit on the drop, through one reverb,
-with the music dipping on each hit. `<py> <skill>/scripts/audio.py demo <out.mp4>` plays them all.
+with the music dipping on each hit. With `"sfx"` set (the Meta pack), those files are used instead,
+each lined up so its loudest moment lands on the cut. `<py> <skill>/scripts/audio.py demo <out.mp4>`
+plays the built-in ones.
 
 Send `<project>/out/claude-wrapped.mp4` and `<project>/out/claude-wrapped-card.png`, and tell the
-user where the music came from and where they may post it.
-
-## Meta Sound Collection (Instagram and Facebook only)
-
-Meta's free library (facebook.com/sound/collection, needs a Facebook login) has real techno tracks
-and studio transition sounds. Its license allows them only in videos posted on Meta's apps: offer it
-only for Instagram/Facebook, say so plainly, and keep the files in the user's project folder, never
-in this skill, a repo or a shared folder. If you can use a browser where the user is signed in, you
-may download from it with their OK; otherwise send them the link and the search words below, and use
-the files they give you. Chrome may allow only one automatic download per page: open each download
-link in the tab one after another.
-
-- **Music**: search "techno", "electronic", "tech house"; prefer "(Instrumental)" versions at least
-  20 s longer than the video. Run `<py> <skill>/scripts/audio.py analyze <file>` on each and pick one
-  whose big drop (in `drops`, +8 dB or more) follows a quieter breakdown. Listen for silent gaps
-  too: build.py loops part of the track, and a break inside it plays in the video. Set `"music"`.
-- **Effects**: search "doppler whoosh", "swell", "stinger", "impact", "glitch", "shimmer", "pop",
-  "switch". Set `"sfx"` to a folder (files are sorted into roles by name) or to
-  `{"whoosh": [...], "swell": [...], "impact": [...], "big": [...], "glitch": [...], "shimmer": [...],
-  "pop": [...], "tick": [...]}`. The loudest moment of each file lands on the cut; files in a role
-  take turns; built-in sounds fill missing roles. Swells are used in order (zoom transitions first,
-  the top-model drop last), so list the biggest swell last.
+user which track and effects were used and where they may post it (Meta: Instagram and Facebook
+only). Videos over about 30 MB may not open on a phone: also send a smaller copy
+(`ffmpeg -i in.mp4 -c:v libx264 -crf 24 -preset slow -c:a aac -b:a 160k out.mp4`).
 
 ## Changing the look
 

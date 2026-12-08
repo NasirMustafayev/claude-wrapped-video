@@ -2,7 +2,7 @@
 # Render environment for claude-wrapped-video. Installs nothing system-wide.
 #   sh setup.sh --check   report what is there and what is missing
 #   sh setup.sh           create ~/.claude-wrapped-video (Python venv with numpy, Remotion project with npm install)
-# Needs: Node.js 18+ (npx), ffmpeg + ffprobe, Python 3.9+. Blender 4.2+ is optional (3D elements).
+# Needs: Node.js 18+ (npx), ffmpeg + ffprobe, Python 3.9+. Blender 4.2+ is optional (only to re-render the bundled 3D loops).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOME_DIR="${CLAUDE_WRAPPED_HOME:-$HOME/.claude-wrapped-video}"
